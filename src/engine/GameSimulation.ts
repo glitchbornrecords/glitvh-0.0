@@ -170,6 +170,34 @@ interface EnemyEntity {
   facingRight: boolean;
   resonanceStored: number;
   resonanceTimer: number;
+  lastX: number;
+  lastY: number;
+  stuckTimer: number;
+  detourTimer: number;
+  detourDir: number;
+  bossPatternIdx: number;
+  bossSummonCd: number;
+  bossActiveTimer: number;
+  bossActiveKind: 'broadcast_beam' | 'cross_laser' | 'heartbreak_pulse' | null;
+  bossTelegraphKind:
+    | 'dash_lunge'
+    | 'twin_claw'
+    | 'broadcast_beam'
+    | 'radial_volley'
+    | 'cross_laser'
+    | 'overclock_nova'
+    | 'magnetic_pull'
+    | 'defib_nova'
+    | 'bonesaw_dash'
+    | 'ekg_crosswave'
+    | 'heartbreak_rings'
+    | 'radial_shards'
+    | null;
+  bossBeamAngle: number;
+  bossBeamSweepDir: number;
+  bossBeamTickCd: number;
+  bossPulseWavesLeft: number;
+  bossPulseWaveCd: number;
 }
 
 interface Projectile {
@@ -456,6 +484,8 @@ export class GameSimulation {
   private cableExtraReach = 0;
   private riftExtraRadius = 0;
   private orbitAngle = 0;
+  private phantomOrbitActive = false;
+  private pausedMagicSkills = new Set<CoreSkillId>();
   private spectralNovaTimer = 6;
   private freeRerollsRemaining = 0;
   private unextractedCount = 0;
@@ -468,6 +498,7 @@ export class GameSimulation {
   private mythicOverdriveTimer = 0;
   private orbitalSawTimer = 0;
   private orbitalSawAngle = 0;
+  private orbitalSawOnBeatMult = 1;
   private orbitalSawHitCd = new Map<number, number>();
   private holoCloneTimer = 0;
   private delayedCrimsonTimer = 0;
@@ -526,8 +557,11 @@ export class GameSimulation {
   private boundaryPoints: Array<{ x: number; y: number }> = [];
   private maxCryptRadius = BASE_ARENA_RADIUS;
   private fogCells = new Map<string, FogCell>();
+  private cachedExploredCells: Array<{ x: number; y: number; visible: boolean }> = [];
   private fogUpdateTimer = 0;
   private fogAmbushCooldown = 0;
+  private radialStampCache = new Map<string, HTMLCanvasElement>();
+  private hitFlashCanvas: HTMLCanvasElement | null = null;
   private combatLog: Array<{ id: number; text: string; color: string }> = [];
   private nextLogId = 1;
 
@@ -759,6 +793,8 @@ export class GameSimulation {
     this.cableExtraReach = 0;
     this.riftExtraRadius = 0;
     this.rivetShotCount = 0;
+    this.phantomOrbitActive = false;
+    this.pausedMagicSkills.clear();
 
     this.freeRerollsRemaining = 1 + (profile.skillTreeRanks['tactical_rerolls'] ?? 0);
     this.boostCooldown = 0;
@@ -838,6 +874,9 @@ export class GameSimulation {
     this.lastBeatIndex = -1;
     this.beatSpawnCounter = 0;
     this.bossLockActive = false;
+    this.halfwayPortal.active = false;
+    this.halfwayPortal.charge = 0;
+    this.halfwayPortal.cooldown = 0;
     this.songTime = 0;
     this.firstPackTriggered = true;
     this.undyingPulseUsedThisLoop = false;
@@ -1037,6 +1076,7 @@ export class GameSimulation {
 
   private initFogGrid(): void {
     this.fogCells.clear();
+    this.cachedExploredCells = [];
     const limit = Math.ceil(this.maxCryptRadius / FOG_CELL_SIZE);
     for (let gx = -limit; gx <= limit; gx += 1) {
       for (let gy = -limit; gy <= limit; gy += 1) {
@@ -1111,6 +1151,14 @@ export class GameSimulation {
         this.shiftMinorTopographyNear(cell.cx, cell.cy);
       }
     }
+
+    const explored: Array<{ x: number; y: number; visible: boolean }> = [];
+    for (const cell of this.fogCells.values()) {
+      if (cell.state !== 'unexplored') {
+        explored.push({ x: cell.cx, y: cell.cy, visible: cell.state === 'visible' });
+      }
+    }
+    this.cachedExploredCells = explored;
   }
 
   private shiftMinorTopographyNear(cx: number, cy: number): void {
@@ -1551,6 +1599,14 @@ export class GameSimulation {
       }
     }
 
+    if (card.def.category === 'ActiveBoost') {
+      const boostMeta = ACTIVE_BOOSTS[this.equippedBoost];
+      this.pushCombatLog(
+        `${boostMeta.name} Upgrade: ${card.displayTitle}`,
+        card.rarity === 'Mythic' ? '#FF4D94' : boostMeta.color,
+      );
+    }
+
     switch (id) {
       case 'boost_starter':
         this.skillDamageBonus[this.starter] += 0.14 * s;
@@ -1614,10 +1670,9 @@ export class GameSimulation {
         }
         break;
       case 'combo_arcane_guillotine':
-        if (this.unlockedSkills.has('GlitchBolt') && this.unlockedSkills.has('PhysicalStab')) {
-          this.skillDamageBonus.GlitchBolt += 0.22;
-          this.skillMods.GlitchBolt.pierce += 1;
-          this.skillDamageBonus.PhysicalStab += 0.18;
+        if (this.unlockedSkills.has('PhantomOrbit') && this.unlockedSkills.has('CableLash')) {
+          this.skillMods.PhantomOrbit.spinSpeedPct += 40;
+          this.skillDamageBonus.CableLash += 0.22;
         }
         break;
       case 'combo_plague_rail':
@@ -1671,6 +1726,26 @@ export class GameSimulation {
     });
   }
 
+  private getBeatDistanceSec(): number {
+    const bpm = Math.max(60, this.track?.bpm || 120);
+    const beatDur = 60 / bpm;
+    const t = this.bossLockActive ? this.audio.getTrackTime().time : this.songTime;
+    const mod = ((t % beatDur) + beatDur) % beatDur;
+    return Math.min(mod, beatDur - mod);
+  }
+
+  private alignWindupToBeat(baseDur: number): number {
+    const bpm = Math.max(60, this.track?.bpm || 120);
+    const beatDur = 60 / bpm;
+    const t = this.bossLockActive ? this.audio.getTrackTime().time : this.songTime;
+    const targetTime = t + baseDur;
+    const nearestBeat = Math.round(targetTime / beatDur) * beatDur;
+    const snappedDur = nearestBeat - t;
+    const minDur = Math.max(0.45, baseDur - 0.14);
+    const maxDur = baseDur + 0.16;
+    return Math.max(minDur, Math.min(maxDur, snappedDur));
+  }
+
   // === ACTIVE BOOST TRIGGER ===
   triggerActiveBoost(): boolean {
     if (!this.runActive || this.ended) return false;
@@ -1678,16 +1753,41 @@ export class GameSimulation {
     const cost = this.computeBoostMpCost();
     if (this.mp < cost) return false;
 
+    const isOnBeat = this.getBeatDistanceSec() <= 0.14;
     this.mp -= cost;
     this.boostCooldownMax = this.computeBoostCooldown();
     this.boostCooldown = this.boostCooldownMax;
     this.audio.playSfx('boost');
-    this.triggerShake(7, 0.24);
+    this.triggerShake(isOnBeat ? 9 : 7, 0.24);
     this.callbacks.onTacticalEvent?.('boost_cast');
     this.pushCombatLog(
-      `${ACTIVE_BOOSTS[this.equippedBoost].name} activated (-${cost} MP)`,
-      ACTIVE_BOOSTS[this.equippedBoost].color,
+      isOnBeat
+        ? `ON-BEAT! ${ACTIVE_BOOSTS[this.equippedBoost].name} (+25% Power, -${cost} MP)`
+        : `${ACTIVE_BOOSTS[this.equippedBoost].name} activated (-${cost} MP)`,
+      isOnBeat ? '#FDE047' : ACTIVE_BOOSTS[this.equippedBoost].color,
     );
+
+    if (isOnBeat) {
+      this.floatingTexts.push({
+        x: this.px,
+        y: this.py - 1.2,
+        vy: -1.65,
+        text: 'ON-BEAT!',
+        color: '#FDE047',
+        life: 0.95,
+        maxLife: 0.95,
+        big: true,
+      });
+      this.vfx.push({
+        kind: 'ring',
+        x: this.px,
+        y: this.py,
+        radius: 3.1,
+        color: '#FDE047',
+        life: 0.34,
+        maxLife: 0.34,
+      });
+    }
 
     // Keystone: Crimson Overdrive resets Physical cooldowns & grants +25% Crit Chance for 4s
     if (this.hasKeystone('ks_crimson_overdrive')) {
@@ -1739,7 +1839,7 @@ export class GameSimulation {
       }
     }
 
-    const boostMult = this.getBoostPowerMult();
+    const boostMult = this.getBoostPowerMult() * (isOnBeat ? 1.25 : 1.0);
 
     switch (this.equippedBoost) {
       case 'CrimsonBolt':
@@ -1749,7 +1849,7 @@ export class GameSimulation {
         this.executeGlitchArc(boostMult);
         break;
       case 'OrbitalSaw':
-        this.executeOrbitalSaw();
+        this.executeOrbitalSaw(isOnBeat);
         break;
       case 'AcidMist':
         this.executeAcidMist(boostMult);
@@ -1758,7 +1858,7 @@ export class GameSimulation {
         this.executeFeedShard(boostMult);
         break;
       case 'OverclockSurge':
-        this.executeOverclockSurge();
+        this.executeOverclockSurge(isOnBeat);
         break;
     }
 
@@ -1966,9 +2066,10 @@ export class GameSimulation {
     this.triggerShake(8, 0.24);
   }
 
-  private executeOrbitalSaw(): void {
+  private executeOrbitalSaw(isOnBeat = false): void {
+    this.orbitalSawOnBeatMult = isOnBeat ? 1.25 : 1.0;
     this.orbitalSawTimer =
-      6.5 + (this.pickedFlags.has('ab_saw_common') ? 1.2 : 0);
+      (6.5 + (this.pickedFlags.has('ab_saw_common') ? 1.2 : 0)) * (isOnBeat ? 1.15 : 1.0);
     this.orbitalSawHitCd.clear();
     this.vfx.push({
       kind: 'ring',
@@ -2172,14 +2273,15 @@ export class GameSimulation {
     this.triggerShake(10, 0.3);
   }
 
-  private executeOverclockSurge(): void {
+  private executeOverclockSurge(isOnBeat = false): void {
     const dur =
-      7.0 +
-      (this.pickedFlags.has('ab_overclock_common') ? 1.5 : 0) +
-      (this.pickedFlags.has('mastery_overclock_eternal') ? 2.0 : 0);
+      (7.0 +
+        (this.pickedFlags.has('ab_overclock_common') ? 1.5 : 0) +
+        (this.pickedFlags.has('mastery_overclock_eternal') ? 2.0 : 0)) *
+      (isOnBeat ? 1.25 : 1.0);
     this.overclockTimer = dur;
-    // Instant +30% Max MP reality surge on cast
-    this.mp = Math.min(this.maxMp, this.mp + this.maxMp * 0.3);
+    // Instant +30% Max MP reality surge on cast (+37.5% when On-Beat!)
+    this.mp = Math.min(this.maxMp, this.mp + this.maxMp * (isOnBeat ? 0.375 : 0.3));
     if (this.pickedFlags.has('ab_overclock_legendary')) {
       this.holoCloneTimer = 5.5;
     }
@@ -2277,7 +2379,7 @@ export class GameSimulation {
     // Track Timeline Conductor
     this.updateConductor(dt);
 
-    // Passive HP & MP Regen (modified by active Gothic Risk Contracts)
+    // Passive HP & MP Regen (modified by active Gothic Risk Contracts & sustained Phantom Orbit drain)
     const hpReg =
       (this.getSkillTreeRank('hp_regen') * 0.45 + this.bagSnap.hpRegen) *
       this.contractMods.healingMult;
@@ -2285,8 +2387,13 @@ export class GameSimulation {
       (2.4 + this.getSkillTreeRank('mp_regen') * 0.45 + this.bagSnap.mpRegen + this.extraStatBonuses.mpRegen) *
       (this.overclockTimer > 0 ? 2.1 : 1) *
       this.contractMods.mpRegenMult;
+    const zeroMpSustained = this.overclockTimer > 0 && this.pickedFlags.has('ab_overclock_mythic');
+    const phantomOrbitDrain =
+      this.unlockedSkills.has('PhantomOrbit') && this.phantomOrbitActive && !zeroMpSustained
+        ? this.getPhantomOrbitDrainPerSec()
+        : 0;
     this.hp = Math.min(this.maxHp, this.hp + hpReg * dt);
-    this.mp = Math.min(this.maxMp, this.mp + mpReg * dt);
+    this.mp = Math.max(0, Math.min(this.maxMp, this.mp + (mpReg - phantomOrbitDrain) * dt));
 
     // Player Movement & Arena Obstacle Resolution
     const treeMovePct =
@@ -2466,8 +2573,11 @@ export class GameSimulation {
       const clock = this.audio.getTrackTime();
       this.songDuration = clock.duration;
       this.songTime = Math.min(this.songDuration, this.songTime + dt);
-      // Softly synchronize to real MP3 playhead if playing
-      if (Math.abs(clock.time - this.songTime) < 3.5 && clock.time > this.songTime) {
+      // Bidirectional playhead sync + clean MP3 loop-back wrap to 0
+      if (clock.time < 2 && this.songTime > this.songDuration - 3) {
+        this.songTime = clock.time;
+        this.lastBeatIndex = -1;
+      } else if (Math.abs(clock.time - this.songTime) < 3.5) {
         this.songTime = clock.time;
       }
     }
@@ -2855,6 +2965,21 @@ export class GameSimulation {
       facingRight: safe.x < this.px,
       resonanceStored: 0,
       resonanceTimer: 0,
+      lastX: safe.x,
+      lastY: safe.y,
+      stuckTimer: 0,
+      detourTimer: 0,
+      detourDir: this.nextId % 2 === 0 ? 1 : -1,
+      bossPatternIdx: 0,
+      bossSummonCd: 4.5,
+      bossActiveTimer: 0,
+      bossActiveKind: null,
+      bossTelegraphKind: null,
+      bossBeamAngle: Math.atan2(this.py - safe.y, this.px - safe.x),
+      bossBeamSweepDir: 1,
+      bossBeamTickCd: 0,
+      bossPulseWavesLeft: 0,
+      bossPulseWaveCd: 0,
     });
     // Glitch Rift spawn portal flash
     this.vfx.push({
@@ -2995,24 +3120,54 @@ export class GameSimulation {
     }
   }
 
+  public getPausedMagicSkills(): CoreSkillId[] {
+    return Array.from(this.pausedMagicSkills);
+  }
+
+  public isPhantomOrbitActive(): boolean {
+    return this.phantomOrbitActive;
+  }
+
+  private getPhantomOrbitExtraRings(): number {
+    const poMod = this.skillMods.PhantomOrbit;
+    return Math.floor(poMod.extraBlades / 2) + (poMod.echoNova ? 1 : 0);
+  }
+
+  private getPhantomOrbitRecastMinMp(): number {
+    return 12 + this.getPhantomOrbitExtraRings() * 4;
+  }
+
+  private getPhantomOrbitDrainPerSec(): number {
+    return 1.6 + this.getPhantomOrbitExtraRings() * 0.6;
+  }
+
   private updateAutoSkills(dt: number): void {
     const haste = this.getAttackSpeedMult();
     const zeroMp = this.overclockTimer > 0 && this.pickedFlags.has('ab_overclock_mythic');
     const echoMult = this.holoCloneTimer > 0 ? 1.55 : 1.0;
 
-    // 1. GlitchBolt
+    // 1. GlitchBolt (starter magic — stays low/0 MP per CORE_SKILLS, honors pause-when-dry if cost > 0)
     if (this.unlockedSkills.has('GlitchBolt')) {
-      this.skillTimers.GlitchBolt -= dt * haste;
+      this.skillTimers.GlitchBolt = Math.max(0, this.skillTimers.GlitchBolt - dt * haste);
+      const cost = zeroMp ? 0 : CORE_SKILLS.GlitchBolt.mpCost;
       if (this.skillTimers.GlitchBolt <= 0) {
-        const target = this.findNearestEnemy(this.px, this.py, 12.5);
-        if (target) {
-          this.skillTimers.GlitchBolt = this.getSkillCooldown('GlitchBolt');
-          this.fireGlitchBolt(target, echoMult);
+        if (cost > 0 && this.mp < cost) {
+          this.pausedMagicSkills.add('GlitchBolt');
+        } else {
+          this.pausedMagicSkills.delete('GlitchBolt');
+          const target = this.findNearestEnemy(this.px, this.py, 12.5);
+          if (target) {
+            if (cost > 0) this.mp = Math.max(0, this.mp - cost);
+            this.skillTimers.GlitchBolt = this.getSkillCooldown('GlitchBolt');
+            this.fireGlitchBolt(target, echoMult);
+          }
         }
+      } else {
+        this.pausedMagicSkills.delete('GlitchBolt');
       }
     }
 
-    // 2. PhysicalStab (exact trigger-to-hit reach parity!)
+    // 2. PhysicalStab (0 MP + Mana Siphon, exact trigger-to-hit reach parity!)
     if (this.unlockedSkills.has('PhysicalStab')) {
       this.skillTimers.PhysicalStab -= dt * haste;
       if (this.skillTimers.PhysicalStab <= 0) {
@@ -3025,97 +3180,151 @@ export class GameSimulation {
       }
     }
 
-    // 3. VoidSpark
+    // 3. VoidSpark (Magic — strict MP cost & pause-when-dry at 0 cooldown)
     if (this.unlockedSkills.has('VoidSpark')) {
-      this.skillTimers.VoidSpark -= dt * haste;
+      this.skillTimers.VoidSpark = Math.max(0, this.skillTimers.VoidSpark - dt * haste);
       const cost = zeroMp ? 0 : CORE_SKILLS.VoidSpark.mpCost;
-      if (this.skillTimers.VoidSpark <= 0 && this.mp >= cost) {
-        const target = this.findNearestEnemy(this.px, this.py, 11);
-        if (target) {
-          this.mp -= cost;
-          this.skillTimers.VoidSpark = this.getSkillCooldown('VoidSpark');
-          this.fireVoidSpark(target, echoMult);
+      if (this.skillTimers.VoidSpark <= 0) {
+        if (this.mp < cost) {
+          this.pausedMagicSkills.add('VoidSpark');
+        } else {
+          this.pausedMagicSkills.delete('VoidSpark');
+          const target = this.findNearestEnemy(this.px, this.py, 11);
+          if (target) {
+            this.mp = Math.max(0, this.mp - cost);
+            this.skillTimers.VoidSpark = this.getSkillCooldown('VoidSpark');
+            this.fireVoidSpark(target, echoMult);
+          }
         }
+      } else {
+        this.pausedMagicSkills.delete('VoidSpark');
       }
     }
 
-    // 4. EmberHex
+    // 4. EmberHex (Magic — strict MP cost & pause-when-dry at 0 cooldown)
     if (this.unlockedSkills.has('EmberHex')) {
-      this.skillTimers.EmberHex -= dt * haste;
+      this.skillTimers.EmberHex = Math.max(0, this.skillTimers.EmberHex - dt * haste);
       const cost = zeroMp ? 0 : CORE_SKILLS.EmberHex.mpCost;
-      if (this.skillTimers.EmberHex <= 0 && this.mp >= cost) {
-        const target = this.findNearestEnemy(this.px, this.py, 10.5);
-        if (target) {
-          this.mp -= cost;
-          this.skillTimers.EmberHex = this.getSkillCooldown('EmberHex');
-          this.fireEmberHex(target, echoMult);
+      if (this.skillTimers.EmberHex <= 0) {
+        if (this.mp < cost) {
+          this.pausedMagicSkills.add('EmberHex');
+        } else {
+          this.pausedMagicSkills.delete('EmberHex');
+          const target = this.findNearestEnemy(this.px, this.py, 10.5);
+          if (target) {
+            this.mp = Math.max(0, this.mp - cost);
+            this.skillTimers.EmberHex = this.getSkillCooldown('EmberHex');
+            this.fireEmberHex(target, echoMult);
+          }
         }
+      } else {
+        this.pausedMagicSkills.delete('EmberHex');
       }
     }
 
-    // 5. BlightOrb
+    // 5. BlightOrb (Magic — strict MP cost & pause-when-dry at 0 cooldown)
     if (this.unlockedSkills.has('BlightOrb')) {
-      this.skillTimers.BlightOrb -= dt * haste;
+      this.skillTimers.BlightOrb = Math.max(0, this.skillTimers.BlightOrb - dt * haste);
       const cost = zeroMp ? 0 : CORE_SKILLS.BlightOrb.mpCost;
-      if (this.skillTimers.BlightOrb <= 0 && this.mp >= cost) {
-        const target = this.findNearestEnemy(this.px, this.py, 12);
-        if (target) {
-          this.mp -= cost;
-          this.skillTimers.BlightOrb = this.getSkillCooldown('BlightOrb');
-          this.fireBlightOrb(target, echoMult);
+      if (this.skillTimers.BlightOrb <= 0) {
+        if (this.mp < cost) {
+          this.pausedMagicSkills.add('BlightOrb');
+        } else {
+          this.pausedMagicSkills.delete('BlightOrb');
+          const target = this.findNearestEnemy(this.px, this.py, 12);
+          if (target) {
+            this.mp = Math.max(0, this.mp - cost);
+            this.skillTimers.BlightOrb = this.getSkillCooldown('BlightOrb');
+            this.fireBlightOrb(target, echoMult);
+          }
         }
+      } else {
+        this.pausedMagicSkills.delete('BlightOrb');
       }
     }
 
-    // 6. RiftPulse
+    // 6. RiftPulse (Magic — strict MP cost & pause-when-dry at 0 cooldown)
     if (this.unlockedSkills.has('RiftPulse')) {
-      this.skillTimers.RiftPulse -= dt * haste;
+      this.skillTimers.RiftPulse = Math.max(0, this.skillTimers.RiftPulse - dt * haste);
       const cost = zeroMp ? 0 : CORE_SKILLS.RiftPulse.mpCost;
-      if (this.skillTimers.RiftPulse <= 0 && this.mp >= cost && this.enemies.length > 0) {
-        const near = this.findNearestEnemy(this.px, this.py, 5.2 * this.getAreaScale('RiftPulse'));
-        if (near) {
-          this.mp -= cost;
-          this.skillTimers.RiftPulse = this.getSkillCooldown('RiftPulse');
-          this.fireRiftPulse(echoMult);
+      if (this.skillTimers.RiftPulse <= 0) {
+        if (this.mp < cost) {
+          this.pausedMagicSkills.add('RiftPulse');
+        } else {
+          this.pausedMagicSkills.delete('RiftPulse');
+          if (this.enemies.length > 0) {
+            const near = this.findNearestEnemy(this.px, this.py, 5.2 * this.getAreaScale('RiftPulse'));
+            if (near) {
+              this.mp = Math.max(0, this.mp - cost);
+              this.skillTimers.RiftPulse = this.getSkillCooldown('RiftPulse');
+              this.fireRiftPulse(echoMult);
+            }
+          }
         }
+      } else {
+        this.pausedMagicSkills.delete('RiftPulse');
       }
     }
 
-    // 7. PhantomOrbit (accelerated by Orbital Resonance keystone)
+    // 7. PhantomOrbit (Sustained MP drain, recast minimum >= 12 MP scaled by rings, sustain floor <= 1.5 MP)
     if (this.unlockedSkills.has('PhantomOrbit')) {
-      const poMod = this.skillMods.PhantomOrbit;
-      const resonanceBoost = this.orbitalResonanceTimer > 0 ? 1.45 : 1.0;
-      const spin = 2.6 * (1 + poMod.spinSpeedPct / 100) * resonanceBoost;
-      this.orbitAngle += dt * spin;
-      this.skillTimers.PhantomOrbit -= dt;
-      if (this.skillTimers.PhantomOrbit <= 0) {
-        this.skillTimers.PhantomOrbit = 0.24;
-        this.tickPhantomOrbit(echoMult);
+      const recastMinMp = zeroMp ? 0 : this.getPhantomOrbitRecastMinMp();
+      if (!this.phantomOrbitActive) {
+        if (this.mp >= recastMinMp) {
+          this.phantomOrbitActive = true;
+          this.pausedMagicSkills.delete('PhantomOrbit');
+        } else {
+          this.pausedMagicSkills.add('PhantomOrbit');
+        }
+      } else if (!zeroMp && this.mp <= 1.5) {
+        this.phantomOrbitActive = false;
+        this.pausedMagicSkills.add('PhantomOrbit');
+        this.floatingTexts.push({
+          x: this.px,
+          y: this.py - 0.9,
+          vy: -1.1,
+          text: 'ORBIT DRY',
+          color: '#2DD4BF',
+          life: 0.75,
+          maxLife: 0.75,
+        });
       }
-      if (poMod.echoNova) {
-        this.spectralNovaTimer -= dt;
-        if (this.spectralNovaTimer <= 0) {
-          this.spectralNovaTimer = 5.5;
-          const dmg = this.getMagicAtk() * 1.3 * this.getSkillLevelMult('PhantomOrbit');
-          const poTags = this.buildSkillVfxTags('PhantomOrbit', { echoNova: true });
-          for (let i = 0; i < 8; i += 1) {
-            const ang = (i / 8) * Math.PI * 2;
-            this.projectiles.push({
-              id: this.nextId++,
-              x: this.px,
-              y: this.py,
-              vx: Math.cos(ang) * 9.5,
-              vy: Math.sin(ang) * 9.5,
-              radius: 0.3,
-              damage: dmg,
-              isCrit: poMod.guaranteeCrit || Math.random() * 100 < this.getCritChance('PhantomOrbit'),
-              pierce: 3,
-              life: 1.2,
-              color: '#2DD4BF',
-              skillKey: 'PhantomOrbit',
-              hitIds: new Set(),
-              vfxTags: poTags,
-            });
+
+      if (this.phantomOrbitActive) {
+        const poMod = this.skillMods.PhantomOrbit;
+        const resonanceBoost = this.orbitalResonanceTimer > 0 ? 1.45 : 1.0;
+        const spin = 2.6 * (1 + poMod.spinSpeedPct / 100) * resonanceBoost;
+        this.orbitAngle += dt * spin;
+        this.skillTimers.PhantomOrbit -= dt;
+        if (this.skillTimers.PhantomOrbit <= 0) {
+          this.skillTimers.PhantomOrbit = 0.24;
+          this.tickPhantomOrbit(echoMult);
+        }
+        if (poMod.echoNova) {
+          this.spectralNovaTimer -= dt;
+          if (this.spectralNovaTimer <= 0) {
+            this.spectralNovaTimer = 5.5;
+            const dmg = this.getMagicAtk() * 1.3 * this.getSkillLevelMult('PhantomOrbit');
+            const poTags = this.buildSkillVfxTags('PhantomOrbit', { echoNova: true });
+            for (let i = 0; i < 8; i += 1) {
+              const ang = (i / 8) * Math.PI * 2;
+              this.projectiles.push({
+                id: this.nextId++,
+                x: this.px,
+                y: this.py,
+                vx: Math.cos(ang) * 9.5,
+                vy: Math.sin(ang) * 9.5,
+                radius: 0.3,
+                damage: dmg,
+                isCrit: poMod.guaranteeCrit || Math.random() * 100 < this.getCritChance('PhantomOrbit'),
+                pierce: 3,
+                life: 1.2,
+                color: '#2DD4BF',
+                skillKey: 'PhantomOrbit',
+                hitIds: new Set(),
+                vfxTags: poTags,
+              });
+            }
           }
         }
       }
@@ -3446,20 +3655,32 @@ export class GameSimulation {
 
     const casts = mod.doubleCast ? 2 : 1;
     for (let c = 0; c < casts; c += 1) {
-      const offX = c === 0 ? 0 : (Math.random() - 0.5) * 1.4;
-      const offY = c === 0 ? 0 : (Math.random() - 0.5) * 1.4;
+      let zoneX = target.x;
+      let zoneY = target.y;
+      if (c > 0) {
+        const scatterAng = Math.random() * Math.PI * 2;
+        const scatterDist = Math.max(1.55, radius * (0.78 + Math.random() * 0.34));
+        const clamped = this.clampInsideArena(
+          target.x + Math.cos(scatterAng) * scatterDist,
+          target.y + Math.sin(scatterAng) * scatterDist,
+          1.0,
+        );
+        zoneX = clamped.x;
+        zoneY = clamped.y;
+      }
+      const fuseSec = c === 0 ? 0.42 : 0.42 + 0.6;
       this.zones.push({
-        x: target.x + offX,
-        y: target.y + offY,
+        x: zoneX,
+        y: zoneY,
         radius,
-        life: 0.42 + c * 0.22,
-        maxLife: 0.42 + c * 0.22,
+        life: fuseSec,
+        maxLife: fuseSec,
         dps: 0,
         tickTimer: 99,
         color: mod.guaranteeCrit ? '#FF4D94' : '#F59E0B',
         kind: 'emberDelay',
         skillKey: 'EmberHex',
-        detonateDamage: dmg * (c === 0 ? 1 : 0.72),
+        detonateDamage: dmg * (c === 0 ? 1 : 0.45),
         armorMelt: mod.armorMelt || this.pickedFlags.has('combo_blight_ignition'),
         vfxTags: tags,
       });
@@ -3561,7 +3782,7 @@ export class GameSimulation {
       const dy = e.y - this.py;
       const d = Math.hypot(dx, dy);
       if (d > radius + e.hitRadius) continue;
-      const isCrit = mod.guaranteeCrit || pullIn || Math.random() * 100 < this.getCritChance('RiftPulse');
+      const isCrit = mod.guaranteeCrit || Math.random() * 100 < this.getCritChance('RiftPulse');
       this.damageEnemy(e, dmg, isCrit, 'RiftPulse', mod.armorMelt);
       hits += 1;
       if (d > 0.1) {
@@ -3866,6 +4087,7 @@ export class GameSimulation {
       this.getPhysAtk() *
       1.75 *
       this.getBoostPowerMult() *
+      this.orbitalSawOnBeatMult *
       (this.pickedFlags.has('ab_saw_common') ? 1.25 : 1) *
       (this.pickedFlags.has('mastery_saw_overdrive') ? 1.35 : 1) *
       0.76;
@@ -4706,13 +4928,13 @@ export class GameSimulation {
 
     const vitalRank = this.getSkillTreeRank('vital_orbs');
     const hpDropChance = 0.06 + vitalRank * 0.025;
-    if (Math.random() < 0.22) {
+    if (Math.random() < 0.11) {
       this.pickups.push({
         id: this.nextId++,
         kind: 'mana',
         x: e.x + 0.35,
         y: e.y - 0.25,
-        value: 14,
+        value: 9,
         magnetized: false,
         life: 35,
       });
@@ -4820,10 +5042,6 @@ export class GameSimulation {
 
       if (e.hitFlash > 0) e.hitFlash -= dt;
       if (e.armorMeltTimer > 0) e.armorMeltTimer -= dt;
-      if (e.stunTimer > 0) {
-        e.stunTimer -= dt;
-        continue;
-      }
       if (e.tetherTimer > 0) e.tetherTimer -= dt;
       if (e.slowTimer > 0) e.slowTimer -= dt;
 
@@ -4863,21 +5081,57 @@ export class GameSimulation {
       }
 
       // Boss Phase 2 Enrage (50% HP default, 65% HP under Sovereign's Wrath Risk Contract)
-      if (e.isMainBoss && !e.isEnraged && e.hp <= e.maxHp * this.contractMods.bossEnrageThreshold) {
+      if (
+        (e.isMainBoss || e.isMonsterBoss) &&
+        !e.isEnraged &&
+        e.hp <= e.maxHp * this.contractMods.bossEnrageThreshold
+      ) {
         e.isEnraged = true;
-        e.speed *= 1.24;
-        this.showBanner(`${ENEMY_CATALOG[e.archetype].name.toUpperCase()} — PHASE 2 OVERDRIVE`, 3.0);
+        const speedBoost =
+          e.archetype === 'OverclockedSovereignBoss'
+            ? 1.32
+            : e.archetype === 'ShatteredHeartMonsterBoss'
+              ? 1.28
+              : 1.24;
+        e.speed *= speedBoost;
+        const phaseLabel =
+          e.archetype === 'ShatteredHeartMonsterBoss'
+            ? 'PHASE 2 CRIMSON FRENZY'
+            : e.archetype === 'OverclockedSovereignBoss'
+              ? 'PHASE 2 OVERCLOCK SURGE'
+              : 'PHASE 2 OVERDRIVE';
+        this.showBanner(`${ENEMY_CATALOG[e.archetype].name.toUpperCase()} — ${phaseLabel}`, 3.0);
         this.triggerShake(9, 0.35);
         this.hitStopTimer = 0.032;
         this.audio.playSfx('boss');
-        for (let k = 0; k < 10; k += 1) {
-          const a = (k / 10) * Math.PI * 2;
-          this.spawnEnemyProjectile(e.x, e.y, a, 6.2, e.damage * 0.8);
+        const burstCount = e.isMonsterBoss ? 14 : 10;
+        for (let k = 0; k < burstCount; k += 1) {
+          const a = (k / burstCount) * Math.PI * 2;
+          this.spawnEnemyProjectile(e.x, e.y, a, e.isMonsterBoss ? 6.9 : 6.2, e.damage * 0.8);
         }
-        // Summon 2 flanking swarmers from Glitch Rifts
+        this.vfx.push({
+          kind: 'ring',
+          x: e.x,
+          y: e.y,
+          radius: 4.4,
+          color: '#FF4D94',
+          life: 0.45,
+          maxLife: 0.45,
+        });
+        // Summon 2 flanking swarmers (respecting cap)
         const minionArch = this.track.standardRoster[0] ?? 'DoomscrollDrone';
-        this.createEnemy(minionArch, e.x + 2.4, e.y - 1.2, false, false);
-        this.createEnemy(minionArch, e.x - 2.4, e.y + 1.2, false, false);
+        if (this.countEnemiesOfArchetype(minionArch) < 6) {
+          this.createEnemy(minionArch, e.x + 2.4, e.y - 1.2, false, false);
+          this.createEnemy(minionArch, e.x - 2.4, e.y + 1.2, false, false);
+        }
+      }
+
+      // Stun halts AI movement & attacks, while still allowing bleed, resonance & boss enrage above to tick
+      if (e.stunTimer > 0) {
+        e.stunTimer -= dt;
+        e.lastX = e.x;
+        e.lastY = e.y;
+        continue;
       }
 
       const def = ENEMY_CATALOG[e.archetype];
@@ -4922,9 +5176,11 @@ export class GameSimulation {
         dirX += perpX * weave;
         dirY += perpY * weave;
       } else if (def.aiStyle === 'chase') {
+        const baseDirX = dirX;
+        const baseDirY = dirY;
         const flank = (e.id % 2 === 0 ? 1 : -1) * Math.min(0.42, dist * 0.05);
-        dirX += -dirY * flank;
-        dirY += dirX * flank;
+        dirX = baseDirX - baseDirY * flank;
+        dirY = baseDirY + baseDirX * flank;
       } else if (def.aiStyle === 'caster') {
         if (dist < 5.6) {
           const strafe = e.id % 2 === 0 ? 1 : -1;
@@ -4959,8 +5215,23 @@ export class GameSimulation {
               life: 0.28,
               maxLife: 0.28,
             });
-            e.x += (e.telegraphX - e.x) * 0.58;
-            e.y += (e.telegraphY - e.y) * 0.58;
+            // Swept lunge sub-steps so Brutes never clip/teleport blindly across obstacles or walls
+            const lungeSteps = 6;
+            const totalLungeX = (e.telegraphX - e.x) * 0.58;
+            const totalLungeY = (e.telegraphY - e.y) * 0.58;
+            const stepDx = totalLungeX / lungeSteps;
+            const stepDy = totalLungeY / lungeSteps;
+            const stepLen = Math.hypot(stepDx, stepDy);
+            for (let ls = 0; ls < lungeSteps; ls += 1) {
+              const candX = e.x + stepDx;
+              const candY = e.y + stepDy;
+              const stepRes = this.resolveAllSolidGeometry(candX, candY, e.hitRadius, 0.85);
+              e.x = stepRes.x;
+              e.y = stepRes.y;
+              if (stepLen > 0.01 && Math.hypot(stepRes.x - candX, stepRes.y - candY) > stepLen * 0.45) {
+                break;
+              }
+            }
             this.triggerShake(4, 0.14);
             if (Math.hypot(this.px - e.telegraphX, this.py - e.telegraphY) <= e.telegraphRadius) {
               this.damagePlayer(e.damage * 1.25);
@@ -4976,40 +5247,7 @@ export class GameSimulation {
           this.audio.playSfx('telegraph');
         }
       } else if (def.aiStyle === 'miniboss' || def.aiStyle === 'mainboss' || def.aiStyle === 'monsterboss') {
-        if (e.telegraphTimer > 0) {
-          e.telegraphTimer -= dt;
-          moveSpd *= 0.2;
-          if (e.telegraphTimer <= 0) {
-            this.vfx.push({
-              kind: 'ring',
-              x: e.telegraphX,
-              y: e.telegraphY,
-              radius: e.telegraphRadius,
-              color: '#E11D48',
-              life: 0.32,
-              maxLife: 0.32,
-            });
-            this.triggerShake(6, 0.2);
-            if (Math.hypot(this.px - e.telegraphX, this.py - e.telegraphY) <= e.telegraphRadius) {
-              this.damagePlayer(e.damage * 1.2);
-            }
-            if (e.isMainBoss) {
-              const burst = e.isEnraged ? 12 : 8;
-              for (let k = 0; k < burst; k += 1) {
-                const a = (k / burst) * Math.PI * 2 + e.aiTimer;
-                this.spawnEnemyProjectile(e.x, e.y, a, 6.4, e.damage * 0.75);
-              }
-            }
-          }
-        } else if (e.attackCooldown <= 0 && dist < 11.5) {
-          e.attackCooldown = e.isEnraged ? 2.6 : 3.7;
-          e.telegraphDuration = 0.82;
-          e.telegraphTimer = 0.82;
-          e.telegraphX = this.px;
-          e.telegraphY = this.py;
-          e.telegraphRadius = e.isMainBoss ? 2.8 : 2.2;
-          this.audio.playSfx('telegraph');
-        }
+        moveSpd = this.updateBossAi(e, dt, dx, dy, dist, moveSpd);
       }
 
       if (this.levelObstacles.length > 0) {
@@ -5023,6 +5261,67 @@ export class GameSimulation {
         );
         dirX = steered.dirX;
         dirY = steered.dirY;
+
+        // Tangent-slide corner steering so enemies flow cleanly around obstacle corners instead of wedging
+        const preNorm = Math.hypot(dirX, dirY) || 1;
+        const ux = dirX / preNorm;
+        const uy = dirY / preNorm;
+        const lookAhead = e.hitRadius + 1.85;
+        const probeX = e.x + ux * lookAhead;
+        const probeY = e.y + uy * lookAhead;
+        for (const ob of this.levelObstacles) {
+          const minX = ob.x - ob.halfW;
+          const maxX = ob.x + ob.halfW;
+          const minY = ob.y - ob.halfH;
+          const maxY = ob.y + ob.halfH;
+          const closestX = Math.max(minX, Math.min(maxX, probeX));
+          const closestY = Math.max(minY, Math.min(maxY, probeY));
+          const ox = probeX - closestX;
+          const oy = probeY - closestY;
+          const oDist = Math.hypot(ox, oy);
+          const clearance = e.hitRadius + 0.65;
+          if (oDist < clearance) {
+            let nx = oDist > 1e-4 ? ox / oDist : e.x - ob.x;
+            let ny = oDist > 1e-4 ? oy / oDist : e.y - ob.y;
+            const nLen = Math.hypot(nx, ny) || 1;
+            nx /= nLen;
+            ny /= nLen;
+            // Pick the tangent direction along the obstacle face that best aligns with target or detourDir
+            const t1x = -ny;
+            const t1y = nx;
+            const t2x = ny;
+            const t2y = -nx;
+            const dot1 = t1x * (tdx / tDist) + t1y * (tdy / tDist);
+            const dot2 = t2x * (tdx / tDist) + t2y * (tdy / tDist);
+            let tx: number;
+            let ty: number;
+            if (Math.abs(dot1 - dot2) < 0.14) {
+              tx = e.detourDir > 0 ? t1x : t2x;
+              ty = e.detourDir > 0 ? t1y : t2y;
+            } else if (dot1 > dot2) {
+              tx = t1x;
+              ty = t1y;
+            } else {
+              tx = t2x;
+              ty = t2y;
+            }
+            const weight = Math.min(1.35, (clearance - oDist) / clearance + 0.55);
+            dirX += (tx * 1.15 + nx * 0.42) * weight;
+            dirY += (ty * 1.15 + ny * 0.42) * weight;
+          }
+        }
+      }
+
+      // Stuck-detection detour vector: if an enemy is wedged against an obstacle/corner, force a tangential slide
+      if (e.detourTimer > 0) {
+        e.detourTimer -= dt;
+        const dNorm = Math.hypot(dirX, dirY) || 1;
+        const fx = dirX / dNorm;
+        const fy = dirY / dNorm;
+        const tanX = -fy * e.detourDir;
+        const tanY = fx * e.detourDir;
+        dirX = fx * 0.35 + tanX * 0.95;
+        dirY = fy * 0.35 + tanY * 0.95;
       }
 
       const norm = Math.hypot(dirX, dirY) || 1;
@@ -5032,12 +5331,7 @@ export class GameSimulation {
       e.x += e.vx * dt;
       e.y += e.vy * dt;
 
-      // Slide cleanly around fixed pillars, archway jamb columns, interior walls & sculpted outer cliff walls
-      const resolvedE = this.resolveAllSolidGeometry(e.x, e.y, e.hitRadius, 0.85);
-      e.x = resolvedE.x;
-      e.y = resolvedE.y;
-
-      // Simple crowd separation
+      // Crowd separation runs BEFORE solid geometry resolution so neighbors NEVER shove enemies through walls/obstacles
       for (let j = i - 1; j >= Math.max(0, i - 10); j -= 1) {
         const o = this.enemies[j];
         const sdx = e.x - o.x;
@@ -5051,10 +5345,700 @@ export class GameSimulation {
         }
       }
 
+      // Slide cleanly around fixed pillars, archway jamb columns, interior walls & sculpted outer cliff walls
+      const resolvedE = this.resolveAllSolidGeometry(e.x, e.y, e.hitRadius, 0.85);
+      e.x = resolvedE.x;
+      e.y = resolvedE.y;
+
+      // Detect stuck/wedged enemies and trigger a smooth detour slide
+      if (moveSpd > 0.35 && dt > 0) {
+        const actualStep = Math.hypot(e.x - e.lastX, e.y - e.lastY);
+        if (actualStep < moveSpd * dt * 0.32) {
+          e.stuckTimer += dt;
+          if (e.stuckTimer >= 0.28) {
+            e.stuckTimer = 0;
+            if (e.detourTimer > 0) e.detourDir = -e.detourDir;
+            e.detourTimer = 0.85;
+          }
+        } else {
+          e.stuckTimer = Math.max(0, e.stuckTimer - dt * 2.0);
+        }
+      }
+      e.lastX = e.x;
+      e.lastY = e.y;
+
       // Contact damage to hero
       if (dist <= e.hitRadius + 0.48) {
         this.damagePlayer(e.damage);
       }
+    }
+  }
+
+  private countEnemiesOfArchetype(arch: EnemyArchetype): number {
+    let count = 0;
+    for (const enemy of this.enemies) {
+      if (enemy.archetype === arch && enemy.hp > 0) count += 1;
+    }
+    return count;
+  }
+
+  private shortestAngleDiff(a: number, b: number): number {
+    let d = a - b;
+    while (d > Math.PI) d -= Math.PI * 2;
+    while (d < -Math.PI) d += Math.PI * 2;
+    return Math.abs(d);
+  }
+
+  private performSweptBossDash(
+    e: EnemyEntity,
+    targetX: number,
+    targetY: number,
+    fraction: number,
+    dmgMult: number,
+    trailColor: string,
+  ): void {
+    const steps = 8;
+    const totalDx = (targetX - e.x) * fraction;
+    const totalDy = (targetY - e.y) * fraction;
+    const stepDx = totalDx / steps;
+    const stepDy = totalDy / steps;
+    const stepLen = Math.hypot(stepDx, stepDy);
+    let struckHero = false;
+
+    for (let s = 0; s < steps; s += 1) {
+      const candX = e.x + stepDx;
+      const candY = e.y + stepDy;
+      const res = this.resolveAllSolidGeometry(candX, candY, e.hitRadius, 0.85);
+      e.x = res.x;
+      e.y = res.y;
+      if (s % 2 === 1) {
+        this.vfx.push({
+          kind: 'ring',
+          x: e.x,
+          y: e.y,
+          radius: e.hitRadius * 1.35,
+          color: trailColor,
+          life: 0.22,
+          maxLife: 0.22,
+        });
+      }
+      if (!struckHero && Math.hypot(this.px - e.x, this.py - e.y) <= e.hitRadius + 1.05) {
+        this.damagePlayer(e.damage * dmgMult);
+        struckHero = true;
+      }
+      if (stepLen > 0.01 && Math.hypot(res.x - candX, res.y - candY) > stepLen * 0.45) {
+        break;
+      }
+    }
+    this.vfx.push({
+      kind: 'ring',
+      x: e.x,
+      y: e.y,
+      radius: Math.max(2.1, e.telegraphRadius),
+      color: trailColor,
+      life: 0.34,
+      maxLife: 0.34,
+    });
+    this.triggerShake(7, 0.2);
+    this.audio.playSfx('blast');
+  }
+
+  private updateBossAi(
+    e: EnemyEntity,
+    dt: number,
+    dx: number,
+    dy: number,
+    dist: number,
+    moveSpd: number,
+  ): number {
+    if (e.bossSummonCd > 0) e.bossSummonCd = Math.max(0, e.bossSummonCd - dt);
+    if (e.bossBeamTickCd > 0) e.bossBeamTickCd = Math.max(0, e.bossBeamTickCd - dt);
+
+    // 1. Active ongoing multi-frame boss patterns (sweeping beam, rotating cross-lasers, pulsing heartbreak rings)
+    if (e.bossActiveTimer > 0 && e.bossActiveKind) {
+      e.bossActiveTimer -= dt;
+      if (e.bossActiveKind === 'broadcast_beam') {
+        moveSpd *= 0.12;
+        const sweepRate = e.isEnraged ? 1.55 : 1.22;
+        e.bossBeamAngle += e.bossBeamSweepDir * sweepRate * dt;
+        const playerAng = Math.atan2(dy, dx);
+        if (
+          e.bossBeamTickCd <= 0 &&
+          dist <= 11.8 &&
+          this.shortestAngleDiff(playerAng, e.bossBeamAngle) <= 0.14
+        ) {
+          e.bossBeamTickCd = 0.24;
+          this.damagePlayer(e.damage * 0.88);
+        }
+        if (e.bossActiveTimer <= 0) {
+          e.bossActiveKind = null;
+        }
+        return moveSpd;
+      }
+
+      if (e.bossActiveKind === 'cross_laser') {
+        moveSpd *= e.isEnraged ? 0.38 : 0.2;
+        const rotRate = e.isEnraged ? 1.5 : 1.08;
+        e.bossBeamAngle += e.bossBeamSweepDir * rotRate * dt;
+        const arms = e.isEnraged ? 6 : 4;
+        const playerAng = Math.atan2(dy, dx);
+        if (e.bossBeamTickCd <= 0 && dist <= 11.2) {
+          for (let a = 0; a < arms; a += 1) {
+            const armAng = e.bossBeamAngle + (a / arms) * Math.PI * 2;
+            if (this.shortestAngleDiff(playerAng, armAng) <= 0.12) {
+              e.bossBeamTickCd = 0.22;
+              this.damagePlayer(e.damage * 0.92);
+              break;
+            }
+          }
+        }
+        if (e.bossActiveTimer <= 0) {
+          e.bossActiveKind = null;
+          // Concluding overclock pulse burst
+          const burst = e.isEnraged ? 10 : 6;
+          for (let k = 0; k < burst; k += 1) {
+            const a = e.bossBeamAngle + (k / burst) * Math.PI * 2;
+            this.spawnEnemyProjectile(e.x, e.y, a, 6.8, e.damage * 0.72);
+          }
+          this.audio.playSfx('blast');
+        }
+        return moveSpd;
+      }
+
+      if (e.bossActiveKind === 'heartbreak_pulse') {
+        moveSpd *= e.isEnraged ? 0.65 : 0.45;
+        e.bossPulseWaveCd -= dt;
+        if (e.bossPulseWavesLeft > 0 && e.bossPulseWaveCd <= 0) {
+          e.bossPulseWavesLeft -= 1;
+          e.bossPulseWaveCd = e.isEnraged ? 0.32 : 0.42;
+          const waveNum = (e.isEnraged ? 3 : 2) - e.bossPulseWavesLeft;
+          const ringR = 2.6 + waveNum * 1.45;
+          this.vfx.push({
+            kind: 'ring',
+            x: e.x,
+            y: e.y,
+            radius: ringR,
+            color: e.isEnraged ? '#FF4D94' : '#E11D48',
+            life: 0.42,
+            maxLife: 0.42,
+          });
+          this.triggerShake(6, 0.16);
+          this.audio.playSfx('blast');
+          if (dist <= ringR + 0.35 && dist >= Math.max(0, ringR - 2.3)) {
+            this.damagePlayer(e.damage * 1.05);
+          }
+          // Emit crimson heart shards between rings in Phase 2 frenzy
+          if (e.isEnraged) {
+            for (let s = 0; s < 6; s += 1) {
+              const a = (s / 6) * Math.PI * 2 + waveNum * 0.52;
+              this.spawnEnemyProjectile(e.x, e.y, a, 6.6, e.damage * 0.72);
+            }
+          }
+        }
+        if (e.bossActiveTimer <= 0 || e.bossPulseWavesLeft <= 0) {
+          e.bossActiveKind = null;
+          e.bossActiveTimer = 0;
+        }
+        return moveSpd;
+      }
+    }
+
+    // 2. Resolving active beat-aligned boss telegraph windups
+    if (e.telegraphTimer > 0) {
+      e.telegraphTimer -= dt;
+      moveSpd *= 0.18;
+      if (e.telegraphTimer <= 0) {
+        const kind = e.bossTelegraphKind;
+        e.bossTelegraphKind = null;
+        this.executeBossTelegraphRelease(e, kind, dx, dy, dist);
+      }
+      return moveSpd;
+    }
+
+    // 3. Selecting next signature attack per boss archetype
+    if (e.attackCooldown > 0 || dist >= 12.2) {
+      return moveSpd;
+    }
+
+    const pat = e.bossPatternIdx;
+    e.bossPatternIdx += 1;
+
+    switch (e.archetype) {
+      case 'ProxyHoundMiniBoss': {
+        if (pat % 2 === 0) {
+          const dur = this.alignWindupToBeat(0.68);
+          e.attackCooldown = 3.1;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = this.px;
+          e.telegraphY = this.py;
+          e.telegraphRadius = 2.15;
+          e.bossBeamAngle = Math.atan2(dy, dx);
+          e.bossTelegraphKind = 'dash_lunge';
+        } else {
+          const dur = this.alignWindupToBeat(0.58);
+          e.attackCooldown = 2.85;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = e.x;
+          e.telegraphY = e.y;
+          e.telegraphRadius = 2.4;
+          e.bossBeamAngle = Math.atan2(dy, dx);
+          e.bossTelegraphKind = 'twin_claw';
+        }
+        this.audio.playSfx('telegraph');
+        break;
+      }
+
+      case 'FeedKingMainBoss': {
+        const slot = pat % 3;
+        if (slot === 0) {
+          // Sweeping crimson broadcast beam
+          const dur = this.alignWindupToBeat(0.82);
+          e.attackCooldown = e.isEnraged ? 2.9 : 3.8;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = e.x;
+          e.telegraphY = e.y;
+          e.telegraphRadius = 2.2;
+          e.bossBeamSweepDir = pat % 2 === 0 ? 1 : -1;
+          e.bossBeamAngle = Math.atan2(dy, dx) - e.bossBeamSweepDir * 0.62;
+          e.bossTelegraphKind = 'broadcast_beam';
+          this.audio.playSfx('telegraph');
+        } else if (
+          slot === 1 &&
+          e.bossSummonCd <= 0 &&
+          this.countEnemiesOfArchetype('DoomscrollDrone') < 6
+        ) {
+          // Capped DoomscrollDrone summon
+          e.bossSummonCd = 9.0;
+          e.attackCooldown = e.isEnraged ? 2.1 : 2.8;
+          const summonCount = e.isEnraged ? 3 : 2;
+          for (let k = 0; k < summonCount; k += 1) {
+            const a = (k / summonCount) * Math.PI * 2 + this.simTime;
+            const pos = this.findClearPosition(e.x + Math.cos(a) * 2.6, e.y + Math.sin(a) * 2.6, 0.5, 1.4);
+            this.createEnemy('DoomscrollDrone', pos.x, pos.y, false, false);
+          }
+          this.vfx.push({
+            kind: 'ring',
+            x: e.x,
+            y: e.y,
+            radius: 3.4,
+            color: '#E11D48',
+            life: 0.4,
+            maxLife: 0.4,
+          });
+          this.pushCombatLog('The Feed King summoned Doomscroll Drones!', '#FB7185');
+          this.audio.playSfx('incursion');
+        } else {
+          // Radial volley + targeted slam
+          const dur = this.alignWindupToBeat(0.76);
+          e.attackCooldown = e.isEnraged ? 2.5 : 3.4;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = this.px;
+          e.telegraphY = this.py;
+          e.telegraphRadius = 2.7;
+          e.bossTelegraphKind = 'radial_volley';
+          this.audio.playSfx('telegraph');
+        }
+        break;
+      }
+
+      case 'OverclockedSovereignBoss': {
+        if (pat % 2 === 0) {
+          // Rotating cross-laser burst
+          const dur = this.alignWindupToBeat(e.isEnraged ? 0.68 : 0.8);
+          e.attackCooldown = e.isEnraged ? 2.5 : 3.5;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = e.x;
+          e.telegraphY = e.y;
+          e.telegraphRadius = 2.6;
+          e.bossBeamAngle = Math.atan2(dy, dx) + Math.PI / 4;
+          e.bossBeamSweepDir = pat % 4 === 0 ? 1 : -1;
+          e.bossTelegraphKind = 'cross_laser';
+        } else {
+          // Overclocked nova surge
+          const dur = this.alignWindupToBeat(e.isEnraged ? 0.62 : 0.74);
+          e.attackCooldown = e.isEnraged ? 2.15 : 3.1;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = this.px;
+          e.telegraphY = this.py;
+          e.telegraphRadius = e.isEnraged ? 3.2 : 2.75;
+          e.bossTelegraphKind = 'overclock_nova';
+        }
+        this.audio.playSfx('telegraph');
+        break;
+      }
+
+      case 'CodeBlackMiniBoss': {
+        if (pat % 2 === 0 && dist < 8.8) {
+          // Short magnetic pull pulse -> chains into defib shock-nova
+          const dur = this.alignWindupToBeat(0.64);
+          e.attackCooldown = 3.2;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = e.x;
+          e.telegraphY = e.y;
+          e.telegraphRadius = 4.6;
+          e.bossTelegraphKind = 'magnetic_pull';
+        } else {
+          // Defib shock-nova
+          const dur = this.alignWindupToBeat(0.74);
+          e.attackCooldown = 3.1;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = e.x;
+          e.telegraphY = e.y;
+          e.telegraphRadius = 3.85;
+          e.bossTelegraphKind = 'defib_nova';
+        }
+        this.audio.playSfx('telegraph');
+        break;
+      }
+
+      case 'WaitingRoomReaperBoss': {
+        const slot = pat % 3;
+        if (slot === 0) {
+          // Bone-saw dash
+          const dur = this.alignWindupToBeat(0.7);
+          e.attackCooldown = e.isEnraged ? 2.5 : 3.35;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = this.px;
+          e.telegraphY = this.py;
+          e.telegraphRadius = 2.4;
+          e.bossBeamAngle = Math.atan2(dy, dx);
+          e.bossTelegraphKind = 'bonesaw_dash';
+          this.audio.playSfx('telegraph');
+        } else if (
+          slot === 2 &&
+          e.bossSummonCd <= 0 &&
+          this.countEnemiesOfArchetype('FlatlineWisp') < 6
+        ) {
+          // Capped FlatlineWisp summon (>= 8s CD)
+          e.bossSummonCd = 8.5;
+          e.attackCooldown = e.isEnraged ? 2.2 : 2.9;
+          const summonCount = e.isEnraged ? 3 : 2;
+          for (let k = 0; k < summonCount; k += 1) {
+            const a = (k / summonCount) * Math.PI * 2 + this.simTime;
+            const pos = this.findClearPosition(e.x + Math.cos(a) * 2.7, e.y + Math.sin(a) * 2.7, 0.5, 1.4);
+            this.createEnemy('FlatlineWisp', pos.x, pos.y, false, false);
+          }
+          this.vfx.push({
+            kind: 'ring',
+            x: e.x,
+            y: e.y,
+            radius: 3.4,
+            color: '#4ADE80',
+            life: 0.4,
+            maxLife: 0.4,
+          });
+          this.pushCombatLog('Waiting Room Reaper summoned Flatline Wisps!', '#4ADE80');
+          this.audio.playSfx('incursion');
+        } else {
+          // EKG cross-wave projectiles
+          const dur = this.alignWindupToBeat(0.66);
+          e.attackCooldown = e.isEnraged ? 2.35 : 3.2;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = e.x;
+          e.telegraphY = e.y;
+          e.telegraphRadius = 2.5;
+          e.bossBeamAngle = Math.atan2(dy, dx);
+          e.bossTelegraphKind = 'ekg_crosswave';
+          this.audio.playSfx('telegraph');
+        }
+        break;
+      }
+
+      case 'ShatteredHeartMonsterBoss': {
+        if (pat % 2 === 0) {
+          // Pulsing heartbreak rings
+          const dur = this.alignWindupToBeat(e.isEnraged ? 0.62 : 0.74);
+          e.attackCooldown = e.isEnraged ? 2.3 : 3.3;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = e.x;
+          e.telegraphY = e.y;
+          e.telegraphRadius = 3.3;
+          e.bossTelegraphKind = 'heartbreak_rings';
+        } else {
+          // Radial shard volleys
+          const dur = this.alignWindupToBeat(e.isEnraged ? 0.58 : 0.7);
+          e.attackCooldown = e.isEnraged ? 2.05 : 3.0;
+          e.telegraphDuration = dur;
+          e.telegraphTimer = dur;
+          e.telegraphX = this.px;
+          e.telegraphY = this.py;
+          e.telegraphRadius = 2.75;
+          e.bossTelegraphKind = 'radial_shards';
+        }
+        this.audio.playSfx('telegraph');
+        break;
+      }
+
+      default: {
+        const dur = this.alignWindupToBeat(0.8);
+        e.attackCooldown = e.isEnraged ? 2.6 : 3.6;
+        e.telegraphDuration = dur;
+        e.telegraphTimer = dur;
+        e.telegraphX = this.px;
+        e.telegraphY = this.py;
+        e.telegraphRadius = e.isMainBoss ? 2.8 : 2.2;
+        e.bossTelegraphKind = 'radial_volley';
+        this.audio.playSfx('telegraph');
+        break;
+      }
+    }
+
+    return moveSpd;
+  }
+
+  private executeBossTelegraphRelease(
+    e: EnemyEntity,
+    kind: EnemyEntity['bossTelegraphKind'],
+    dx: number,
+    dy: number,
+    dist: number,
+  ): void {
+    switch (kind) {
+      case 'dash_lunge': {
+        const ang = Math.atan2(e.telegraphY - e.y, e.telegraphX - e.x);
+        this.performSweptBossDash(e, e.telegraphX, e.telegraphY, 0.92, 1.2, '#F59E0B');
+        // Twin claw shockwaves emitted forward on landing
+        this.spawnEnemyProjectile(e.x, e.y, ang - 0.26, 7.6, e.damage * 0.78);
+        this.spawnEnemyProjectile(e.x, e.y, ang + 0.26, 7.6, e.damage * 0.78);
+        break;
+      }
+
+      case 'twin_claw': {
+        const baseAng = Math.atan2(dy, dx);
+        for (const offset of [-0.24, 0.24]) {
+          for (const fan of [-0.1, 0, 0.1]) {
+            this.spawnEnemyProjectile(e.x, e.y, baseAng + offset + fan, 7.4, e.damage * 0.72);
+          }
+        }
+        this.vfx.push({
+          kind: 'ring',
+          x: e.x,
+          y: e.y,
+          radius: 2.8,
+          color: '#F59E0B',
+          life: 0.3,
+          maxLife: 0.3,
+        });
+        this.triggerShake(5, 0.16);
+        this.audio.playSfx('hit');
+        break;
+      }
+
+      case 'broadcast_beam': {
+        e.bossActiveKind = 'broadcast_beam';
+        e.bossActiveTimer = e.isEnraged ? 1.05 : 0.9;
+        e.bossBeamTickCd = 0;
+        this.triggerShake(6, 0.22);
+        this.audio.playSfx('boss');
+        break;
+      }
+
+      case 'radial_volley': {
+        this.vfx.push({
+          kind: 'ring',
+          x: e.telegraphX,
+          y: e.telegraphY,
+          radius: e.telegraphRadius,
+          color: '#E11D48',
+          life: 0.32,
+          maxLife: 0.32,
+        });
+        this.triggerShake(6, 0.2);
+        this.audio.playSfx('blast');
+        if (Math.hypot(this.px - e.telegraphX, this.py - e.telegraphY) <= e.telegraphRadius) {
+          this.damagePlayer(e.damage * 1.18);
+        }
+        const burst = e.isEnraged ? 12 : 8;
+        for (let k = 0; k < burst; k += 1) {
+          const a = (k / burst) * Math.PI * 2 + e.aiTimer;
+          this.spawnEnemyProjectile(e.x, e.y, a, 6.5, e.damage * 0.75);
+        }
+        break;
+      }
+
+      case 'cross_laser': {
+        e.bossActiveKind = 'cross_laser';
+        e.bossActiveTimer = e.isEnraged ? 1.35 : 1.15;
+        e.bossBeamTickCd = 0;
+        this.triggerShake(7, 0.25);
+        this.audio.playSfx('boss');
+        break;
+      }
+
+      case 'overclock_nova': {
+        this.vfx.push({
+          kind: 'ring',
+          x: e.telegraphX,
+          y: e.telegraphY,
+          radius: e.telegraphRadius,
+          color: '#FF4D94',
+          life: 0.36,
+          maxLife: 0.36,
+        });
+        this.vfx.push({
+          kind: 'ring',
+          x: e.x,
+          y: e.y,
+          radius: 3.8,
+          color: '#C084FC',
+          life: 0.38,
+          maxLife: 0.38,
+        });
+        this.triggerShake(7, 0.22);
+        this.audio.playSfx('blast');
+        if (
+          Math.hypot(this.px - e.telegraphX, this.py - e.telegraphY) <= e.telegraphRadius ||
+          dist <= 3.8
+        ) {
+          this.damagePlayer(e.damage * 1.2);
+        }
+        const count = e.isEnraged ? 12 : 8;
+        for (let k = 0; k < count; k += 1) {
+          const a = (k / count) * Math.PI * 2 + e.aiTimer;
+          this.spawnEnemyProjectile(e.x, e.y, a, e.isEnraged ? 7.4 : 6.4, e.damage * 0.76);
+        }
+        break;
+      }
+
+      case 'magnetic_pull': {
+        this.vfx.push({
+          kind: 'vortex',
+          x: e.x,
+          y: e.y,
+          radius: 4.8,
+          color: '#38BDF8',
+          life: 0.38,
+          maxLife: 0.38,
+        });
+        this.audio.playSfx('lightning');
+        if (dist <= 6.2 && dist > 1.2) {
+          const pullDist = Math.min(2.3, dist - 1.1);
+          const nx = (e.x - this.px) / dist;
+          const ny = (e.y - this.py) / dist;
+          const pulled = this.resolveAllSolidGeometry(
+            this.px + nx * pullDist,
+            this.py + ny * pullDist,
+            0.54,
+            0.5,
+          );
+          this.px = pulled.x;
+          this.py = pulled.y;
+          this.floatingTexts.push({
+            x: this.px,
+            y: this.py - 0.95,
+            vy: -1.1,
+            text: 'PULLED!',
+            color: '#38BDF8',
+            life: 0.65,
+            maxLife: 0.65,
+          });
+        }
+        // Follow up immediately with a telegraphed Defib Shock-Nova!
+        const followDur = this.alignWindupToBeat(0.72);
+        e.telegraphDuration = followDur;
+        e.telegraphTimer = followDur;
+        e.telegraphX = e.x;
+        e.telegraphY = e.y;
+        e.telegraphRadius = 3.85;
+        e.bossTelegraphKind = 'defib_nova';
+        this.audio.playSfx('telegraph');
+        break;
+      }
+
+      case 'defib_nova': {
+        this.vfx.push({
+          kind: 'ring',
+          x: e.x,
+          y: e.y,
+          radius: e.telegraphRadius,
+          color: '#38BDF8',
+          life: 0.36,
+          maxLife: 0.36,
+        });
+        this.triggerShake(7, 0.22);
+        this.audio.playSfx('lightning');
+        if (dist <= e.telegraphRadius) {
+          this.damagePlayer(e.damage * 1.24);
+        }
+        for (let k = 0; k < 6; k += 1) {
+          const a = (k / 6) * Math.PI * 2 + e.aiTimer;
+          this.spawnEnemyProjectile(e.x, e.y, a, 6.8, e.damage * 0.72);
+        }
+        break;
+      }
+
+      case 'bonesaw_dash': {
+        this.performSweptBossDash(e, e.telegraphX, e.telegraphY, 0.96, 1.26, '#A855F7');
+        break;
+      }
+
+      case 'ekg_crosswave': {
+        const base = e.bossBeamAngle;
+        const arms = e.isEnraged ? 8 : 4;
+        for (let k = 0; k < arms; k += 1) {
+          const a = base + (k / arms) * Math.PI * 2;
+          this.spawnEnemyProjectile(e.x, e.y, a, 7.2, e.damage * 0.78);
+          this.spawnEnemyProjectile(e.x, e.y, a + 0.09, 5.8, e.damage * 0.65);
+        }
+        this.vfx.push({
+          kind: 'ring',
+          x: e.x,
+          y: e.y,
+          radius: 3.1,
+          color: '#4ADE80',
+          life: 0.34,
+          maxLife: 0.34,
+        });
+        this.triggerShake(5, 0.16);
+        this.audio.playSfx('lightning');
+        break;
+      }
+
+      case 'heartbreak_rings': {
+        e.bossActiveKind = 'heartbreak_pulse';
+        e.bossPulseWavesLeft = e.isEnraged ? 3 : 2;
+        e.bossPulseWaveCd = 0;
+        e.bossActiveTimer = e.isEnraged ? 1.25 : 0.95;
+        break;
+      }
+
+      case 'radial_shards': {
+        this.vfx.push({
+          kind: 'ring',
+          x: e.telegraphX,
+          y: e.telegraphY,
+          radius: e.telegraphRadius,
+          color: '#FF4D94',
+          life: 0.34,
+          maxLife: 0.34,
+        });
+        this.triggerShake(7, 0.2);
+        this.audio.playSfx('blast');
+        if (Math.hypot(this.px - e.telegraphX, this.py - e.telegraphY) <= e.telegraphRadius) {
+          this.damagePlayer(e.damage * 1.18);
+        }
+        const shards = e.isEnraged ? 16 : 10;
+        for (let k = 0; k < shards; k += 1) {
+          const a = (k / shards) * Math.PI * 2 + e.aiTimer * 1.3;
+          const spd = k % 2 === 0 ? 7.2 : 5.7;
+          this.spawnEnemyProjectile(e.x, e.y, a, spd, e.damage * 0.76);
+        }
+        break;
+      }
+
+      default:
+        break;
     }
   }
 
@@ -5370,7 +6354,7 @@ export class GameSimulation {
       ['combo_venom_blades', 'Venom Blades', ['PhantomOrbit', 'BlightOrb']],
       ['combo_gravity_shatter', 'Gravity Shatter', ['RiftPulse', 'PhysicalStab']],
       ['combo_corrosive_bolts', 'Corrosive Bolts', ['GlitchBolt', 'BlightOrb']],
-      ['combo_arcane_guillotine', 'Arcane Guillotine', ['GlitchBolt', 'PhysicalStab']],
+      ['combo_arcane_guillotine', 'Arcane Guillotine', ['PhantomOrbit', 'CableLash']],
       ['combo_plague_rail', 'Plague Rail', ['RivetShot', 'BlightOrb']],
       ['combo_singularity_surge', 'Singularity Surge', ['RiftPulse', 'VoidSpark']],
     ];
@@ -5432,9 +6416,7 @@ export class GameSimulation {
         arenaRadius: this.maxCryptRadius,
         visionRadius: VISION_RADIUS,
         boundaryPoints: this.boundaryPoints,
-        exploredCells: Array.from(this.fogCells.values())
-          .filter((c) => c.state !== 'unexplored')
-          .map((c) => ({ x: c.cx, y: c.cy, visible: c.state === 'visible' })),
+        exploredCells: this.cachedExploredCells,
         enemies: this.enemies
           .filter((e) => e.isBoss || Math.hypot(e.x - this.px, e.y - this.py) <= VISION_RADIUS + 1.2)
           .slice(0, 60)
@@ -5489,6 +6471,94 @@ export class GameSimulation {
     });
   }
 
+  private getEquippedHeroSkinKey(): GothicUnitKey {
+    const prof = this.profile as PlayerProfile & {
+      selectedHeroSkin?: string;
+      equippedHeroSkin?: string;
+      heroSkin?: string;
+    };
+    const raw = prof.equippedHeroSkin ?? prof.selectedHeroSkin ?? prof.heroSkin;
+    if (raw === 'skin_reaper_hood' || raw === 'skin_horned_lager' || raw === 'hero_hooded') {
+      return raw;
+    }
+    return 'hero_hooded';
+  }
+
+  private getRadialStamp(
+    key: string,
+    innerColor: string,
+    midColor: string | null,
+    outerColor: string,
+    size = 128,
+  ): HTMLCanvasElement | null {
+    const cached = this.radialStampCache.get(key);
+    if (cached) return cached;
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const gctx = canvas.getContext('2d');
+    if (!gctx) return null;
+    const half = size * 0.5;
+    const grad = gctx.createRadialGradient(half, half, 2, half, half, half);
+    grad.addColorStop(0, innerColor);
+    if (midColor) grad.addColorStop(0.62, midColor);
+    grad.addColorStop(1, outerColor);
+    gctx.fillStyle = grad;
+    gctx.fillRect(0, 0, size, size);
+    this.radialStampCache.set(key, canvas);
+    return canvas;
+  }
+
+  private drawRadialStamp(
+    ctx: CanvasRenderingContext2D,
+    stamp: HTMLCanvasElement | null,
+    cx: number,
+    cy: number,
+    rx: number,
+    ry: number,
+    alpha = 1,
+  ): void {
+    if (!stamp || rx <= 0.5 || ry <= 0.5 || alpha <= 0.005) return;
+    const prevAlpha = ctx.globalAlpha;
+    if (alpha < 0.999) ctx.globalAlpha = prevAlpha * alpha;
+    ctx.drawImage(stamp, cx - rx, cy - ry, rx * 2, ry * 2);
+    if (alpha < 0.999) ctx.globalAlpha = prevAlpha;
+  }
+
+  private drawHitFlashOverlay(
+    ctx: CanvasRenderingContext2D,
+    sprite: HTMLCanvasElement,
+    dx: number,
+    dy: number,
+    dw: number,
+    dh: number,
+    tintColor: string,
+    alpha: number,
+  ): void {
+    if (typeof document === 'undefined' || alpha <= 0.01) return;
+    if (!this.hitFlashCanvas) {
+      this.hitFlashCanvas = document.createElement('canvas');
+      this.hitFlashCanvas.width = 192;
+      this.hitFlashCanvas.height = 192;
+    }
+    const sc = this.hitFlashCanvas;
+    const sctx = sc.getContext('2d');
+    if (!sctx) return;
+    sctx.globalCompositeOperation = 'source-over';
+    sctx.clearRect(0, 0, sc.width, sc.height);
+    sctx.drawImage(sprite, 0, 0, sc.width, sc.height);
+    sctx.globalCompositeOperation = 'source-in';
+    sctx.fillStyle = tintColor;
+    sctx.fillRect(0, 0, sc.width, sc.height);
+    sctx.globalCompositeOperation = 'source-over';
+
+    const prevAlpha = ctx.globalAlpha;
+    ctx.globalAlpha = prevAlpha * Math.min(0.92, alpha);
+    ctx.drawImage(sc, dx, dy, dw, dh);
+    ctx.globalAlpha = prevAlpha;
+  }
+
   // === DARK-COMIC NOIR OPEN-CIRCLE CANVAS RENDERER ===
   render(ctx: CanvasRenderingContext2D, width: number, height: number): void {
     ctx.save();
@@ -5503,11 +6573,12 @@ export class GameSimulation {
     const landscapeW = this.currentLayout.landscapeWorldW;
     const landscapeH = this.currentLayout.landscapeWorldH;
 
-    // Unified 2.5D camera framing: guarantees full-bleed landscape coverage with crisp consistent pixel scale
+    // Unified 2.5D cinematic camera framing: closer hero-centered zoom so painted rubble,
+    // bridges, creeks, and room breaches read richly while preserving crisp tactical sightlines
     const isPortraitView = height > width;
     const baseWorldPx = isPortraitView
-      ? Math.max(20.5, Math.min(25.5, width / 17.2))
-      : Math.max(22.5, Math.min(28.5, Math.min(width, height) / 21.0));
+      ? Math.max(25.0, Math.min(31.5, width / 14.0))
+      : Math.max(27.5, Math.min(35.0, Math.min(width, height) / 17.2));
     const worldPx = Math.max(baseWorldPx, width / landscapeW, height / (landscapeH * 0.82));
     const scaleRatio = worldPx / 42;
     setVfxWorldScale(worldPx);
@@ -5527,9 +6598,10 @@ export class GameSimulation {
       y: camY + wy * worldPx * 0.82,
     });
 
-    // Beat-synced musical energy pulse (140 BPM Feed King / 108 BPM Fateful)
+    // Beat-synced musical energy pulse driven directly by songTime (140 BPM Feed King / 108 BPM Fateful)
     const bpm = this.track?.bpm ?? 140;
-    const beatWave = 0.5 + 0.5 * Math.sin((this.simTime * bpm * Math.PI) / 30);
+    const beatTime = this.bossLockActive ? this.audio.getTrackTime().time : this.songTime;
+    const beatWave = 0.5 + 0.5 * Math.sin((beatTime * bpm * Math.PI) / 30);
     const isFateful = this.track?.trackId === 'track_02_fateful';
 
     // 1. FULL-BLEED BESPOKE PAINTED-INK GOTHIC ARENA LANDSCAPE (Feed King & Fateful)
@@ -5661,21 +6733,24 @@ export class GameSimulation {
       const distToHero = Math.hypot(this.px - s.x, this.py - s.y);
 
       ctx.save();
-      const shrineGrad = ctx.createRadialGradient(sp.x, sp.y, 6, sp.x, sp.y, ringRx * 1.12);
       if (s.activated) {
-        shrineGrad.addColorStop(0, 'rgba(74, 222, 128, 0.24)');
-        shrineGrad.addColorStop(0.65, 'rgba(74, 222, 128, 0.08)');
-        shrineGrad.addColorStop(1, 'rgba(74, 222, 128, 0)');
+        const activeStamp = this.getRadialStamp(
+          'shrine_active',
+          'rgba(74, 222, 128, 0.28)',
+          'rgba(74, 222, 128, 0.09)',
+          'rgba(74, 222, 128, 0)',
+        );
+        this.drawRadialStamp(ctx, activeStamp, sp.x, sp.y, ringRx * 1.12, ringRy * 1.12, 0.9);
       } else {
-        const a = 0.22 + s.charge * 0.28 + beatWave * 0.07;
-        shrineGrad.addColorStop(0, `rgba(225, 29, 72, ${(a * 1.15).toFixed(2)})`);
-        shrineGrad.addColorStop(0.55, `rgba(168, 85, 247, ${(a * 0.65).toFixed(2)})`);
-        shrineGrad.addColorStop(1, 'rgba(168, 85, 247, 0)');
+        const idleStamp = this.getRadialStamp(
+          'shrine_idle',
+          'rgba(225, 29, 72, 0.58)',
+          'rgba(168, 85, 247, 0.28)',
+          'rgba(168, 85, 247, 0)',
+        );
+        const a = Math.min(1, 0.45 + s.charge * 0.42 + beatWave * 0.12);
+        this.drawRadialStamp(ctx, idleStamp, sp.x, sp.y, ringRx * 1.12, ringRy * 1.12, a);
       }
-      ctx.fillStyle = shrineGrad;
-      ctx.beginPath();
-      ctx.ellipse(sp.x, sp.y, ringRx * 1.12, ringRy * 1.12, 0, 0, Math.PI * 2);
-      ctx.fill();
 
       // Rotating Gothic Ritual Circle Perimeter
       if (!s.activated) {
@@ -5729,21 +6804,14 @@ export class GameSimulation {
           drawH,
         );
         if (s.activated) {
-          const doneGlow = ctx.createRadialGradient(
-            sp.x,
-            sp.y - 30 * scaleRatio + bob,
-            4,
-            sp.x,
-            sp.y - 30 * scaleRatio + bob,
-            42 * scaleRatio,
+          const doneStamp = this.getRadialStamp(
+            'shrine_done_glow',
+            'rgba(74, 222, 128, 0.55)',
+            'rgba(74, 222, 128, 0.2)',
+            'rgba(74, 222, 128, 0)',
           );
-          doneGlow.addColorStop(0, 'rgba(74, 222, 128, 0.55)');
-          doneGlow.addColorStop(1, 'rgba(74, 222, 128, 0)');
           ctx.globalCompositeOperation = 'lighter';
-          ctx.fillStyle = doneGlow;
-          ctx.beginPath();
-          ctx.arc(sp.x, sp.y - 30 * scaleRatio + bob, 42 * scaleRatio, 0, Math.PI * 2);
-          ctx.fill();
+          this.drawRadialStamp(ctx, doneStamp, sp.x, sp.y - 30 * scaleRatio + bob, 42 * scaleRatio, 42 * scaleRatio, 1);
         }
         ctx.restore();
       }
@@ -5751,35 +6819,38 @@ export class GameSimulation {
       if (!s.activated) {
         ctx.font = '700 11px "Cinzel", Georgia, serif';
         ctx.textAlign = 'center';
-        ctx.shadowColor = 'rgba(4, 3, 10, 0.96)';
-        ctx.shadowBlur = 9;
-        ctx.shadowOffsetY = 1.5;
         const label =
           s.charge > 0.01
             ? `${s.rite.title} · ${(s.charge * s.chargeDuration).toFixed(1)}s / ${s.chargeDuration.toFixed(1)}s`
             : s.rite.title;
+        ctx.fillStyle = 'rgba(4, 3, 10, 0.94)';
+        ctx.fillText(label, sp.x + 1, sp.y + 23);
         ctx.fillStyle = s.charge > 0.01 ? '#FDE68A' : '#F5D0FE';
         ctx.fillText(label, sp.x, sp.y + 22);
-        ctx.shadowBlur = 0;
       }
       ctx.restore();
     }
 
-    // 4. Distinctive Enemy Telegraphs + Anti-AFK Crimson Ruin Sigils
+    // 4. Distinctive Enemy Telegraphs, Boss Beams + Anti-AFK Crimson Ruin Sigils
+    const teleOuterStamp = this.getRadialStamp(
+      'tele_outer',
+      'rgba(225, 29, 72, 0.34)',
+      'rgba(225, 29, 72, 0.14)',
+      'rgba(225, 29, 72, 0)',
+    );
+    const teleInnerStamp = this.getRadialStamp(
+      'tele_inner',
+      'rgba(251, 113, 133, 0.58)',
+      'rgba(225, 29, 72, 0.24)',
+      'rgba(225, 29, 72, 0)',
+    );
     for (const h of this.afkHazards) {
       const hp = toScreen(h.x, h.y);
       const hrx = h.radius * worldPx;
       const hry = h.radius * worldPx * 0.82;
       const pct = Math.max(0.08, Math.min(1, 1 - h.timer / Math.max(0.1, h.maxTimer)));
       ctx.save();
-      const grad = ctx.createRadialGradient(hp.x, hp.y, 4, hp.x, hp.y, hrx);
-      grad.addColorStop(0, `rgba(225, 29, 72, ${(0.22 + pct * 0.34).toFixed(2)})`);
-      grad.addColorStop(0.8, 'rgba(190, 18, 60, 0.16)');
-      grad.addColorStop(1, 'rgba(190, 18, 60, 0)');
-      ctx.fillStyle = grad;
-      ctx.beginPath();
-      ctx.ellipse(hp.x, hp.y, hrx, hry, 0, 0, Math.PI * 2);
-      ctx.fill();
+      this.drawRadialStamp(ctx, teleOuterStamp, hp.x, hp.y, hrx, hry, 0.72 + pct * 0.28);
 
       ctx.strokeStyle = '#FB7185';
       ctx.lineWidth = 2.2;
@@ -5805,23 +6876,94 @@ export class GameSimulation {
           Math.min(1, 1 - e.telegraphTimer / Math.max(0.1, e.telegraphDuration)),
         );
         ctx.save();
-        const teleGrad = ctx.createRadialGradient(tp.x, tp.y, 4, tp.x, tp.y, trx);
-        teleGrad.addColorStop(0, 'rgba(225, 29, 72, 0.24)');
-        teleGrad.addColorStop(0.75, 'rgba(225, 29, 72, 0.12)');
-        teleGrad.addColorStop(1, 'rgba(225, 29, 72, 0)');
-        ctx.beginPath();
-        ctx.ellipse(tp.x, tp.y, trx, try_, 0, 0, Math.PI * 2);
-        ctx.fillStyle = teleGrad;
-        ctx.fill();
+        this.drawRadialStamp(ctx, teleOuterStamp, tp.x, tp.y, trx, try_, 0.85);
+        this.drawRadialStamp(
+          ctx,
+          teleInnerStamp,
+          tp.x,
+          tp.y,
+          Math.max(4, trx * chargePct),
+          Math.max(3, try_ * chargePct),
+          0.65 + chargePct * 0.35,
+        );
 
-        // Inner expanding soft danger fill shows exact split-second of impact
-        const innerGrad = ctx.createRadialGradient(tp.x, tp.y, 2, tp.x, tp.y, Math.max(4, trx * chargePct));
-        innerGrad.addColorStop(0, `rgba(251, 113, 133, ${(0.28 + chargePct * 0.26).toFixed(2)})`);
-        innerGrad.addColorStop(1, 'rgba(225, 29, 72, 0)');
-        ctx.beginPath();
-        ctx.ellipse(tp.x, tp.y, trx * chargePct, try_ * chargePct, 0, 0, Math.PI * 2);
-        ctx.fillStyle = innerGrad;
-        ctx.fill();
+        // Directional telegraph lines for Boss dash/beam/cross-laser windups
+        if (
+          e.bossTelegraphKind === 'dash_lunge' ||
+          e.bossTelegraphKind === 'bonesaw_dash' ||
+          e.bossTelegraphKind === 'broadcast_beam' ||
+          e.bossTelegraphKind === 'cross_laser'
+        ) {
+          const ep = toScreen(e.x, e.y);
+          ctx.setLineDash([8, 6]);
+          ctx.lineWidth = 2.6;
+          ctx.strokeStyle =
+            e.bossTelegraphKind === 'bonesaw_dash'
+              ? 'rgba(192, 132, 252, 0.82)'
+              : e.bossTelegraphKind === 'dash_lunge'
+                ? 'rgba(245, 158, 11, 0.85)'
+                : 'rgba(255, 77, 148, 0.88)';
+          if (e.bossTelegraphKind === 'cross_laser') {
+            const arms = e.isEnraged ? 6 : 4;
+            for (let a = 0; a < arms; a += 1) {
+              const ang = e.bossBeamAngle + (a / arms) * Math.PI * 2;
+              const end = toScreen(e.x + Math.cos(ang) * 11.2, e.y + Math.sin(ang) * 11.2);
+              ctx.beginPath();
+              ctx.moveTo(ep.x, ep.y - 24);
+              ctx.lineTo(end.x, end.y - 24);
+              ctx.stroke();
+            }
+          } else if (e.bossTelegraphKind === 'broadcast_beam') {
+            const end = toScreen(
+              e.x + Math.cos(e.bossBeamAngle) * 11.8,
+              e.y + Math.sin(e.bossBeamAngle) * 11.8,
+            );
+            ctx.beginPath();
+            ctx.moveTo(ep.x, ep.y - 24);
+            ctx.lineTo(end.x, end.y - 24);
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.moveTo(ep.x, ep.y - 12);
+            ctx.lineTo(tp.x, tp.y - 12);
+            ctx.stroke();
+          }
+          ctx.setLineDash([]);
+        }
+        ctx.restore();
+      }
+
+      // Active Boss Laser Beams (Feed King sweeping broadcast beam & Sovereign rotating cross-laser)
+      if (e.bossActiveTimer > 0 && (e.bossActiveKind === 'broadcast_beam' || e.bossActiveKind === 'cross_laser')) {
+        const ep = toScreen(e.x, e.y);
+        const arms = e.bossActiveKind === 'cross_laser' ? (e.isEnraged ? 6 : 4) : 1;
+        const len = e.bossActiveKind === 'cross_laser' ? 11.2 : 11.8;
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (let a = 0; a < arms; a += 1) {
+          const ang = e.bossBeamAngle + (a / arms) * Math.PI * 2;
+          const end = toScreen(e.x + Math.cos(ang) * len, e.y + Math.sin(ang) * len);
+          ctx.strokeStyle = e.bossActiveKind === 'cross_laser' ? 'rgba(255, 77, 148, 0.34)' : 'rgba(225, 29, 72, 0.38)';
+          ctx.lineWidth = 18;
+          ctx.beginPath();
+          ctx.moveTo(ep.x, ep.y - 24);
+          ctx.lineTo(end.x, end.y - 24);
+          ctx.stroke();
+
+          ctx.strokeStyle = e.bossActiveKind === 'cross_laser' ? '#FF4D94' : '#E11D48';
+          ctx.lineWidth = 7.5;
+          ctx.beginPath();
+          ctx.moveTo(ep.x, ep.y - 24);
+          ctx.lineTo(end.x, end.y - 24);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#FFF1F2';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(ep.x, ep.y - 24);
+          ctx.lineTo(end.x, end.y - 24);
+          ctx.stroke();
+        }
         ctx.restore();
       }
 
@@ -5863,17 +7005,13 @@ export class GameSimulation {
         ctx.fillStyle = grad;
         ctx.fillRect(cp.x - beamW * 0.5, cp.y - beamH, beamW, beamH);
 
-        // Soft pulsing radial ground loot aura (zero hard outline)
+        // Soft pulsing radial ground loot aura via cached stamp
         const auraRx = (28 + beatWave * 6) * (p.isBossChest ? 1.25 : 1);
         const auraRy = auraRx * 0.52;
-        const lg = ctx.createRadialGradient(cp.x, cp.y + 4, 2, cp.x, cp.y + 4, auraRx);
-        lg.addColorStop(0, `${beamColor}66`);
-        lg.addColorStop(0.65, `${beamSecondary}22`);
-        lg.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = lg;
-        ctx.beginPath();
-        ctx.ellipse(cp.x, cp.y + 4, auraRx, auraRy, 0, 0, Math.PI * 2);
-        ctx.fill();
+        const chestStamp = p.isBossChest
+          ? this.getRadialStamp('chest_boss', 'rgba(255, 77, 148, 0.44)', 'rgba(251, 191, 36, 0.16)', 'rgba(0,0,0,0)')
+          : this.getRadialStamp('chest_std', 'rgba(192, 132, 252, 0.42)', 'rgba(168, 85, 247, 0.15)', 'rgba(0,0,0,0)');
+        this.drawRadialStamp(ctx, chestStamp, cp.x, cp.y + 4, auraRx, auraRy, 1);
         ctx.restore();
       }
       drawPickupAnimated(ctx, p, toScreen, this.simTime, getGothicUnitSprite('vault_chest', biomeTheme));
@@ -5897,9 +7035,11 @@ export class GameSimulation {
       });
     }
 
+    const equippedHeroSkin = this.getEquippedHeroSkinKey();
+
     // Overclock Surge Violet-Amber Motion Echo Afterimages
     if (this.overclockEchoTrail.length > 0) {
-      const echoHero = getGothicUnitSprite('hero_hooded', biomeTheme);
+      const echoHero = getGothicUnitSprite(equippedHeroSkin, biomeTheme);
       if (echoHero) {
         const heroDrawH = Math.round(worldPx * 1.88);
         const drawH = Math.round(heroDrawH * 1.04);
@@ -5922,6 +7062,38 @@ export class GameSimulation {
         }
       }
     }
+
+    // Pre-baked cached radial shadow & glow stamps (zero per-frame createRadialGradient on units!)
+    const enemyShadowStamp = this.getRadialStamp(
+      'unit_shadow',
+      'rgba(4, 3, 9, 0.74)',
+      'rgba(6, 5, 14, 0.34)',
+      'rgba(6, 5, 14, 0)',
+    );
+    const bossEnragedStamp = this.getRadialStamp(
+      'boss_aura_enraged',
+      'rgba(255, 77, 148, 0.36)',
+      'rgba(225, 29, 72, 0.14)',
+      'rgba(0, 0, 0, 0)',
+    );
+    const bossNormalStamp = this.getRadialStamp(
+      'boss_aura_normal',
+      'rgba(192, 132, 252, 0.28)',
+      'rgba(168, 85, 247, 0.1)',
+      'rgba(0, 0, 0, 0)',
+    );
+    const meltGlowStamp = this.getRadialStamp(
+      'status_melt',
+      'rgba(249, 115, 22, 0.28)',
+      'rgba(249, 115, 22, 0.1)',
+      'rgba(249, 115, 22, 0)',
+    );
+    const stunGlowStamp = this.getRadialStamp(
+      'status_stun',
+      'rgba(56, 189, 248, 0.56)',
+      'rgba(56, 189, 248, 0.2)',
+      'rgba(56, 189, 248, 0)',
+    );
 
     // 2.5D Animated Enemies & Multi-Phase Bosses (harmonized scale with pulled-back camera!)
     for (const e of this.enemies) {
@@ -5958,27 +7130,21 @@ export class GameSimulation {
           const scaledVis = e.visualSize * (worldPx / 38);
 
           ctx.save();
-          // Softened multi-layered ambient contact shadow & subtle courtyard rim bounce
+          // Cached ambient contact shadow
           const shadR = scaledVis * 0.42;
-          const shadGrad = ctx.createRadialGradient(sp.x, sp.y + 3, 2, sp.x, sp.y + 3, shadR);
-          shadGrad.addColorStop(0, 'rgba(4, 3, 9, 0.72)');
-          shadGrad.addColorStop(0.65, 'rgba(6, 5, 14, 0.35)');
-          shadGrad.addColorStop(1, 'rgba(6, 5, 14, 0)');
-          ctx.fillStyle = shadGrad;
-          ctx.beginPath();
-          ctx.ellipse(sp.x, sp.y + 3, shadR, shadR * 0.48, 0, 0, Math.PI * 2);
-          ctx.fill();
+          this.drawRadialStamp(ctx, enemyShadowStamp, sp.x, sp.y + 3, shadR, shadR * 0.48, 1);
 
           if (e.isBoss) {
             const bRad = scaledVis * (0.56 + beatWave * 0.05);
-            const bColor = e.isEnraged ? 'rgba(255, 77, 148, 0.32)' : 'rgba(192, 132, 252, 0.24)';
-            const bg = ctx.createRadialGradient(sp.x, sp.y + 3, 4, sp.x, sp.y + 3, bRad);
-            bg.addColorStop(0, bColor);
-            bg.addColorStop(1, 'rgba(0, 0, 0, 0)');
-            ctx.fillStyle = bg;
-            ctx.beginPath();
-            ctx.ellipse(sp.x, sp.y + 3, bRad, bRad * 0.5, 0, 0, Math.PI * 2);
-            ctx.fill();
+            this.drawRadialStamp(
+              ctx,
+              e.isEnraged ? bossEnragedStamp : bossNormalStamp,
+              sp.x,
+              sp.y + 3,
+              bRad,
+              bRad * 0.5,
+              1,
+            );
           }
 
           const gothicEnemySprite = getGothicUnitSprite(e.archetype as GothicUnitKey, biomeTheme);
@@ -5992,46 +7158,29 @@ export class GameSimulation {
             const drawW = drawH * aspect;
             ctx.drawImage(gothicEnemySprite, -drawW * 0.5, -drawH * 0.92, drawW, drawH);
             if (e.hitFlash > 0) {
-              ctx.globalCompositeOperation = 'lighter';
-              ctx.globalAlpha = Math.min(0.75, e.hitFlash * 6.5);
-              ctx.drawImage(gothicEnemySprite, -drawW * 0.5, -drawH * 0.92, drawW, drawH);
+              // Crisp white/crimson hit-flash contrast
+              const flashTint = e.isBoss && e.hitFlash < 0.05 ? '#FF2A55' : '#FFFFFF';
+              this.drawHitFlashOverlay(
+                ctx,
+                gothicEnemySprite,
+                -drawW * 0.5,
+                -drawH * 0.92,
+                drawW,
+                drawH,
+                flashTint,
+                Math.min(0.88, e.hitFlash * 8.2),
+              );
             }
             ctx.restore();
           }
 
-          // Soft feathered status glows (replaces harsh static orange/cyan circles!)
+          // Cached soft feathered status glows
           if (e.armorMeltTimer > 0) {
             const meltR = scaledVis * 0.46;
-            const mg = ctx.createRadialGradient(
-              sp.x,
-              sp.y - scaledVis * 0.42,
-              2,
-              sp.x,
-              sp.y - scaledVis * 0.42,
-              meltR,
-            );
-            mg.addColorStop(0, 'rgba(249, 115, 22, 0.26)');
-            mg.addColorStop(1, 'rgba(249, 115, 22, 0)');
-            ctx.fillStyle = mg;
-            ctx.beginPath();
-            ctx.arc(sp.x, sp.y - scaledVis * 0.42, meltR, 0, Math.PI * 2);
-            ctx.fill();
+            this.drawRadialStamp(ctx, meltGlowStamp, sp.x, sp.y - scaledVis * 0.42, meltR, meltR, 1);
           }
           if (e.stunTimer > 0) {
-            const sg = ctx.createRadialGradient(
-              sp.x,
-              sp.y - scaledVis * 0.88,
-              1,
-              sp.x,
-              sp.y - scaledVis * 0.88,
-              14,
-            );
-            sg.addColorStop(0, 'rgba(56, 189, 248, 0.55)');
-            sg.addColorStop(1, 'rgba(56, 189, 248, 0)');
-            ctx.fillStyle = sg;
-            ctx.beginPath();
-            ctx.ellipse(sp.x, sp.y - scaledVis * 0.88, 14, 7, 0, 0, Math.PI * 2);
-            ctx.fill();
+            this.drawRadialStamp(ctx, stunGlowStamp, sp.x, sp.y - scaledVis * 0.88, 14, 7, 1);
           }
 
           if (!e.isBoss && e.hp < e.maxHp) {
@@ -6062,63 +7211,41 @@ export class GameSimulation {
         const heroDrawH = Math.round(worldPx * 1.9);
 
         ctx.save();
-        // Softened ambient contact shadow grounding the hero into the sculpted flagstones
+        // Cached ambient contact shadow grounding the hero
         const shadRad = Math.round(23 * scaleRatio);
-        const heroShad = ctx.createRadialGradient(sp.x, sp.y + 3, 2, sp.x, sp.y + 3, shadRad);
-        heroShad.addColorStop(0, 'rgba(4, 3, 10, 0.78)');
-        heroShad.addColorStop(0.62, 'rgba(18, 12, 34, 0.42)');
-        heroShad.addColorStop(1, 'rgba(18, 12, 34, 0)');
-        ctx.fillStyle = heroShad;
-        ctx.beginPath();
-        ctx.ellipse(sp.x, sp.y + 3, shadRad, shadRad * 0.5, 0, 0, Math.PI * 2);
-        ctx.fill();
+        this.drawRadialStamp(ctx, enemyShadowStamp, sp.x, sp.y + 3, shadRad, shadRad * 0.5, 1);
 
-        // Soft radial Obsidian Ward glow if Aegis Siphon shield is active (zero static outline!)
+        // Cached Obsidian Ward glow if Aegis Siphon shield is active
         if (this.obsidianWard > 1) {
           const wardR = 30 * scaleRatio;
-          const wg = ctx.createRadialGradient(sp.x, sp.y - heroDrawH * 0.36, 4, sp.x, sp.y - heroDrawH * 0.36, wardR);
-          wg.addColorStop(0, 'rgba(56, 189, 248, 0.24)');
-          wg.addColorStop(0.65, 'rgba(56, 189, 248, 0.08)');
-          wg.addColorStop(1, 'rgba(56, 189, 248, 0)');
-          ctx.fillStyle = wg;
-          ctx.beginPath();
-          ctx.arc(sp.x, sp.y - heroDrawH * 0.36, wardR, 0, Math.PI * 2);
-          ctx.fill();
+          const wardStamp = this.getRadialStamp(
+            'hero_ward',
+            'rgba(56, 189, 248, 0.26)',
+            'rgba(56, 189, 248, 0.09)',
+            'rgba(56, 189, 248, 0)',
+          );
+          this.drawRadialStamp(ctx, wardStamp, sp.x, sp.y - heroDrawH * 0.36, wardR, wardR, 1);
         }
 
-        // Soft diffused Overclock Surge / Spectral Reflex Aura around hero when active
+        // Cached Overclock Surge / Spectral Reflex Aura around hero when active
         if (this.overclockTimer > 0 || this.mythicOverdriveTimer > 0 || this.reflexSurgeTimer > 0) {
-          const auraColor = this.reflexSurgeTimer > 0 ? '#38BDF8' : '#C084FC';
           const auraR = 38 * scaleRatio;
-          const auraGrad = ctx.createRadialGradient(sp.x, sp.y - heroDrawH * 0.36, 5, sp.x, sp.y - heroDrawH * 0.36, auraR);
-          auraGrad.addColorStop(0, `${auraColor}40`);
-          auraGrad.addColorStop(0.6, `${auraColor}16`);
-          auraGrad.addColorStop(1, 'rgba(168, 85, 247, 0)');
-          ctx.fillStyle = auraGrad;
-          ctx.beginPath();
-          ctx.arc(sp.x, sp.y - heroDrawH * 0.36, auraR, 0, Math.PI * 2);
-          ctx.fill();
+          const auraStamp =
+            this.reflexSurgeTimer > 0
+              ? this.getRadialStamp('hero_aura_reflex', 'rgba(56, 189, 248, 0.28)', 'rgba(56, 189, 248, 0.1)', 'rgba(56, 189, 248, 0)')
+              : this.getRadialStamp('hero_aura_overclock', 'rgba(192, 132, 252, 0.28)', 'rgba(192, 132, 252, 0.1)', 'rgba(168, 85, 247, 0)');
+          this.drawRadialStamp(ctx, auraStamp, sp.x, sp.y - heroDrawH * 0.36, auraR, auraR, 1);
         }
 
-        // Soft beat-synced hero footing luminance (zero harsh static purple ring!)
+        // Cached beat-synced hero footing luminance
         const footRad = 22 * scaleRatio * (1 + beatWave * 0.06);
-        const footGrad = ctx.createRadialGradient(sp.x, sp.y + 3, 2, sp.x, sp.y + 3, footRad);
-        const footRgb =
-          this.overclockTimer > 0 || this.mythicOverdriveTimer > 0
-            ? '192, 132, 252'
-            : this.crimsonOverdriveTimer > 0
-              ? '244, 63, 94'
-              : '168, 85, 247';
-        footGrad.addColorStop(0, `rgba(${footRgb}, 0.24)`);
-        footGrad.addColorStop(0.65, `rgba(${footRgb}, 0.08)`);
-        footGrad.addColorStop(1, `rgba(${footRgb}, 0)`);
-        ctx.fillStyle = footGrad;
-        ctx.beginPath();
-        ctx.ellipse(sp.x, sp.y + 3, footRad, footRad * 0.5, 0, 0, Math.PI * 2);
-        ctx.fill();
+        const footStamp =
+          this.crimsonOverdriveTimer > 0
+            ? this.getRadialStamp('hero_foot_crimson', 'rgba(244, 63, 94, 0.26)', 'rgba(244, 63, 94, 0.09)', 'rgba(244, 63, 94, 0)')
+            : this.getRadialStamp('hero_foot_violet', 'rgba(168, 85, 247, 0.24)', 'rgba(168, 85, 247, 0.08)', 'rgba(168, 85, 247, 0)');
+        this.drawRadialStamp(ctx, footStamp, sp.x, sp.y + 3, footRad, footRad * 0.5, 1);
 
-        const heroSkinKey: GothicUnitKey = 'hero_hooded';
-        const gothicHeroSprite = getGothicUnitSprite(heroSkinKey, biomeTheme);
+        const gothicHeroSprite = getGothicUnitSprite(equippedHeroSkin, biomeTheme);
         if (gothicHeroSprite) {
           ctx.save();
           ctx.translate(sp.x, sp.y + 3 + bob);
@@ -6129,9 +7256,18 @@ export class GameSimulation {
           const drawW = drawH * aspect;
           ctx.drawImage(gothicHeroSprite, -drawW * 0.5, -drawH * 0.94, drawW, drawH);
           if (this.playerHitFlash > 0) {
-            ctx.globalCompositeOperation = 'lighter';
-            ctx.globalAlpha = Math.min(0.7, this.playerHitFlash * 3.5);
-            ctx.drawImage(gothicHeroSprite, -drawW * 0.5, -drawH * 0.94, drawW, drawH);
+            // Crisp crimson-white hit-flash contrast on hero damage
+            const heroTint = this.playerHitFlash > 0.13 ? '#FFFFFF' : '#FF2A55';
+            this.drawHitFlashOverlay(
+              ctx,
+              gothicHeroSprite,
+              -drawW * 0.5,
+              -drawH * 0.94,
+              drawW,
+              drawH,
+              heroTint,
+              Math.min(0.86, this.playerHitFlash * 4.5),
+            );
           }
           ctx.restore();
         }
@@ -6153,14 +7289,7 @@ export class GameSimulation {
         const gothicBotSprite = getGothicUnitSprite('lilbot', biomeTheme);
         const bob = -Math.abs(Math.sin(this.simTime * 5.6)) * 3.4;
         ctx.save();
-        const bShad = ctx.createRadialGradient(sp.x, sp.y + 3, 1.5, sp.x, sp.y + 3, 13 * scaleRatio);
-        bShad.addColorStop(0, isFateful ? 'rgba(4, 10, 16, 0.66)' : 'rgba(4, 3, 10, 0.68)');
-        bShad.addColorStop(0.65, isFateful ? 'rgba(4, 10, 16, 0.26)' : 'rgba(4, 3, 10, 0.28)');
-        bShad.addColorStop(1, 'rgba(4, 3, 10, 0)');
-        ctx.fillStyle = bShad;
-        ctx.beginPath();
-        ctx.ellipse(sp.x, sp.y + 3, 13 * scaleRatio, 6 * scaleRatio, 0, 0, Math.PI * 2);
-        ctx.fill();
+        this.drawRadialStamp(ctx, enemyShadowStamp, sp.x, sp.y + 3, 13 * scaleRatio, 6 * scaleRatio, 0.92);
         if (gothicBotSprite) {
           ctx.translate(sp.x, sp.y + 2 + bob);
           if (!this.heroFacingRight) ctx.scale(-1, 1);
@@ -6177,7 +7306,7 @@ export class GameSimulation {
     for (const item of drawList) item.draw();
 
     // 7. Painted Phantom Orbit Spectral Scythes & Orbital Saw Blades (100% custom sprites!)
-    if (this.unlockedSkills.has('PhantomOrbit')) {
+    if (this.unlockedSkills.has('PhantomOrbit') && this.phantomOrbitActive) {
       const bonusBlade = this.orbitalResonanceTimer > 0 ? 1 : 0;
       const count = Math.min(9, 3 + this.skillMods.PhantomOrbit.extraBlades + bonusBlade);
       const orbitR = 2.15 * this.getAreaScale('PhantomOrbit');
@@ -6275,7 +7404,7 @@ export class GameSimulation {
     }
     ctx.restore();
 
-    // 11. Bespoke Soft-Edge Floating Combat Numbers (no harsh black stroke — atmospheric glow melt)
+    // 11. Crisp 60fps Floating Combat Numbers (zero shadowBlur — crisp 1px dark offset text)
     ctx.save();
     ctx.textAlign = 'center';
     for (const f of this.floatingTexts) {
@@ -6288,13 +7417,11 @@ export class GameSimulation {
           ? '700 15px "Cinzel", Georgia, serif'
           : '800 17px "Cinzel", Georgia, serif'
         : '700 12.5px "Cinzel", Georgia, serif';
-      ctx.shadowColor = f.big ? 'rgba(8, 5, 18, 0.95)' : 'rgba(5, 4, 12, 0.9)';
-      ctx.shadowBlur = f.big ? 10 : 6;
-      ctx.shadowOffsetY = 1.5;
+      ctx.fillStyle = 'rgba(5, 4, 12, 0.94)';
+      ctx.fillText(f.text, sp.x + 1, sp.y - 27);
       ctx.fillStyle = f.color;
       ctx.fillText(f.text, sp.x, sp.y - 28);
     }
-    ctx.shadowBlur = 0;
     ctx.restore();
 
     ctx.restore();

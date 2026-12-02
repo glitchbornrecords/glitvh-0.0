@@ -72,7 +72,7 @@ export const TACTICAL_ABILITIES: Record<TacticalAbilityId, TacticalAbilityDef> =
     shortTag: 'SIPHON',
     accent: '#4ADE80',
     triggerText: 'Passive · Triggers on Risk Shrine or Boss kill',
-    unlockCondition: 'Clear 2 Risk Shrines (Bounty) or 3 Shrines (Tactical) and claim',
+    unlockCondition: 'Complete 3 Cursed Risk Shrine rites and claim Risk Shrine Consecrator',
     description:
       'Igniting a Risk Shrine or defeating a Boss immediately restores 14% Max HP and 20% Max MP.',
   },
@@ -82,7 +82,7 @@ export const TACTICAL_ABILITIES: Record<TacticalAbilityId, TacticalAbilityDef> =
     shortTag: 'SURGE',
     accent: '#38BDF8',
     triggerText: 'Passive · Triggers when taking a heavy hit (12s CD)',
-    unlockCondition: 'Complete a 50% Halfway Extraction or cast 10 Active Boosts and claim',
+    unlockCondition: 'Complete 1 Halfway Extraction and claim Tactical Mid-Song Evac',
     description:
       'Taking a heavy hit (>18% Max HP) grants a 1.5s speed surge (+20% Move Speed) and knocks nearby enemies back.',
   },
@@ -103,7 +103,7 @@ export function isTacticalAbilityUnlocked(
     case 'void_echo_pulse':
       return profile.totalKills >= 100;
     case 'sanguine_harvest':
-      return (profile.tacticalStats?.shrinesCleared ?? 0) >= 2;
+      return (profile.tacticalStats?.shrinesCleared ?? 0) >= 3;
     case 'overclock_reflex':
       return (
         (profile.tacticalStats?.halfwayExtracts ?? 0) >= 1 ||
@@ -136,7 +136,7 @@ export interface TacticalMasteryTask {
 
 export interface EnemyBestiaryMilestone {
   id: string;
-  tier: 1 | 2 | 3 | 4;
+  tier: 1 | 2 | 3 | 4 | 5 | 6;
   tierLabel: string;
   targetKills: number;
   title: string;
@@ -152,7 +152,7 @@ export type ArchiveAchievementCategory =
 export interface ArchiveAchievementEntry {
   id: string;
   category: ArchiveAchievementCategory;
-  tier: 1 | 2 | 3 | 4;
+  tier: 1 | 2 | 3 | 4 | 5 | 6;
   tierLabel: string;
   skillId?: CoreSkillId;
   title: string;
@@ -252,7 +252,7 @@ const totalBossKills = (p: PlayerProfile): number =>
   (p.lexiconKills.ShatteredHeartMonsterBoss ?? 0);
 
 /**
- * CLAIMABLE GLITCHVERSE BOUNTIES (Real Skill Points, Shards, Exclusive Weapons & Abilities)
+ * CLAIMABLE GLITCHVERSE BOUNTIES (Exclusive Weapon Unlocks, Modest SP & Shards — Deduplicated from Tactical Tasks)
  */
 export const GLITCH_BOUNTIES: GlitchBountyEntry[] = [
   {
@@ -262,8 +262,8 @@ export const GLITCH_BOUNTIES: GlitchBountyEntry[] = [
     detail: 'Survive and bank your haul through any Halfway or Track Extraction Rift.',
     reward: {
       sp: 1,
-      shards: 14,
-      summary: '+1 SP · +14 Shards',
+      shards: 8,
+      summary: '+1 SP · +8 Shards',
     },
     isComplete: (p) => p.totalExtractedRuns >= 1,
     progress: (p) => ({
@@ -278,11 +278,10 @@ export const GLITCH_BOUNTIES: GlitchBountyEntry[] = [
     title: 'Clear the Static Feed',
     detail: 'Purge 50 Glitchverse horrors across any run.',
     reward: {
-      sp: 1,
-      shards: 12,
+      shards: 8,
       unlockItemId: 'WraithboneScythe',
       unlockItemRarity: 'Rare',
-      summary: 'Unlocks Rare Wraithbone Scythe · +1 SP · +12 Shards',
+      summary: 'Unlocks Rare Wraithbone Scythe · +8 Shards',
     },
     isComplete: (p) => p.totalKills >= 50,
     progress: (p) => ({
@@ -297,9 +296,9 @@ export const GLITCH_BOUNTIES: GlitchBountyEntry[] = [
     title: 'Glitch-Satchel Architect',
     detail: 'Slot at least 4 Glitch Relics simultaneously inside your Satchel grid.',
     reward: {
-      sp: 1,
-      shards: 10,
-      summary: '+1 SP · +10 Shards',
+      shards: 8,
+      bestiaryXp: 35,
+      summary: '+8 Shards · +35 Bestiary XP',
     },
     isComplete: (p) => p.equippedGrid.length >= 4,
     progress: (p) => ({
@@ -314,10 +313,9 @@ export const GLITCH_BOUNTIES: GlitchBountyEntry[] = [
     title: 'Altar of Static Risk',
     detail: 'Ignite 2 Risk Shrines during runs to trigger Boss Chest waves.',
     reward: {
-      sp: 1,
-      shards: 16,
-      unlockAbilityId: 'sanguine_harvest',
-      summary: 'Unlocks Passive Ability: Sanguine Harvest · +1 SP · +16 Shards',
+      shards: 10,
+      bestiaryXp: 45,
+      summary: '+10 Shards · +45 Bestiary XP',
     },
     isComplete: (p) => (p.tacticalStats?.shrinesCleared ?? 0) >= 2,
     progress: (p) => {
@@ -332,10 +330,10 @@ export const GLITCH_BOUNTIES: GlitchBountyEntry[] = [
     detail: 'Defeat The Feed King at 90% of Archive 01.',
     reward: {
       sp: 1,
-      shards: 24,
+      shards: 14,
       unlockItemId: 'SovereignCrownLance',
       unlockItemRarity: 'Epic',
-      summary: 'Unlocks Epic Sovereign Crown-Lance · +1 SP · +24 Shards',
+      summary: 'Unlocks Epic Sovereign Crown-Lance · +1 SP · +14 Shards',
     },
     isComplete: (p) => (p.lexiconKills.FeedKingMainBoss ?? 0) >= 1,
     progress: (p) => {
@@ -350,10 +348,10 @@ export const GLITCH_BOUNTIES: GlitchBountyEntry[] = [
     detail: 'Defeat the Waiting Room Reaper in Archive 02: Fateful.',
     reward: {
       sp: 1,
-      shards: 28,
+      shards: 18,
       unlockItemId: 'TidebreakerHarpoon',
       unlockItemRarity: 'Epic',
-      summary: 'Unlocks Epic Tidebreaker Harpoon · +1 SP · +28 Shards',
+      summary: 'Unlocks Epic Tidebreaker Harpoon · +1 SP · +18 Shards',
     },
     isComplete: (p) => (p.lexiconKills.WaitingRoomReaperBoss ?? 0) >= 1,
     progress: (p) => {
@@ -367,10 +365,9 @@ export const GLITCH_BOUNTIES: GlitchBountyEntry[] = [
     title: 'Overclock Operator',
     detail: 'Trigger your equipped Active Boost 10 times in live combat.',
     reward: {
-      sp: 1,
-      shards: 15,
-      unlockAbilityId: 'overclock_reflex',
-      summary: 'Unlocks Passive Ability: Overclock Reflex · +1 SP · +15 Shards',
+      shards: 10,
+      bestiaryXp: 40,
+      summary: '+10 Shards · +40 Bestiary XP',
     },
     isComplete: (p) => (p.tacticalStats?.boostsCast ?? 0) >= 10,
     progress: (p) => {
@@ -384,11 +381,11 @@ export const GLITCH_BOUNTIES: GlitchBountyEntry[] = [
     title: 'Signal Exterminator',
     detail: 'Purge 250 Glitchverse entities across all archives.',
     reward: {
-      sp: 2,
-      shards: 30,
+      sp: 1,
+      shards: 16,
       unlockItemId: 'AbyssalResonator',
       unlockItemRarity: 'Epic',
-      summary: 'Unlocks Epic Abyssal Resonator · +2 SP · +30 Shards',
+      summary: 'Unlocks Epic Abyssal Resonator · +1 SP · +16 Shards',
     },
     isComplete: (p) => p.totalKills >= 250,
     progress: (p) => {
@@ -399,7 +396,7 @@ export const GLITCH_BOUNTIES: GlitchBountyEntry[] = [
 ];
 
 /**
- * TACTICAL BESTIARY MASTERY TASKS (Dedicated unlock track inside Bestiary Grimoire)
+ * TACTICAL BESTIARY MASTERY TASKS (Exclusive Home of all 4 Passive Combat Abilities + Scaled Milestones)
  */
 export const TACTICAL_MASTERY_TASKS: TacticalMasteryTask[] = [
   {
@@ -408,10 +405,9 @@ export const TACTICAL_MASTERY_TASKS: TacticalMasteryTask[] = [
     title: 'First Blood Telemetry',
     detail: 'Purge 25 total foes to calibrate Executioner targeting.',
     reward: {
-      sp: 1,
-      shards: 10,
+      shards: 6,
       unlockAbilityId: 'executioners_mark',
-      summary: "Unlocks Passive Ability: Executioner's Mark · +1 SP · +10 Shards",
+      summary: "Unlocks Passive Ability: Executioner's Mark · +6 Shards",
     },
     isComplete: (p) => p.totalKills >= 25,
     progress: (p) => {
@@ -425,10 +421,9 @@ export const TACTICAL_MASTERY_TASKS: TacticalMasteryTask[] = [
     title: 'Echo Resonance Sweep',
     detail: 'Purge 100 total foes to awaken periodic Void Echo shockwaves.',
     reward: {
-      sp: 1,
-      shards: 18,
+      shards: 10,
       unlockAbilityId: 'void_echo_pulse',
-      summary: 'Unlocks Passive Ability: Void Echo Pulse · +1 SP · +18 Shards',
+      summary: 'Unlocks Passive Ability: Void Echo Pulse · +10 Shards',
     },
     isComplete: (p) => p.totalKills >= 100,
     progress: (p) => {
@@ -437,16 +432,46 @@ export const TACTICAL_MASTERY_TASKS: TacticalMasteryTask[] = [
     },
   },
   {
+    id: 'tac_shrines_3',
+    category: 'Extraction',
+    title: 'Risk Shrine Consecrator',
+    detail: 'Complete 3 Cursed Risk Shrine rites across your runs.',
+    reward: {
+      shards: 12,
+      unlockAbilityId: 'sanguine_harvest',
+      summary: 'Unlocks Passive Ability: Sanguine Harvest · +12 Shards',
+    },
+    isComplete: (p) => (p.tacticalStats?.shrinesCleared ?? 0) >= 3,
+    progress: (p) => {
+      const cur = Math.min(3, p.tacticalStats?.shrinesCleared ?? 0);
+      return { current: cur, target: 3, label: `${cur}/3 Shrines` };
+    },
+  },
+  {
+    id: 'tac_halfway_extract',
+    category: 'Extraction',
+    title: 'Tactical Mid-Song Evac',
+    detail: 'Extract safely through a 50% Halfway Extraction Portal 1 time.',
+    reward: {
+      shards: 12,
+      unlockAbilityId: 'overclock_reflex',
+      summary: 'Unlocks Passive Ability: Overclock Reflex · +12 Shards',
+    },
+    isComplete: (p) => (p.tacticalStats?.halfwayExtracts ?? 0) >= 1,
+    progress: (p) => {
+      const cur = Math.min(1, p.tacticalStats?.halfwayExtracts ?? 0);
+      return { current: cur, target: 1, label: `${cur}/1 Mid-Song Evac` };
+    },
+  },
+  {
     id: 'tac_boost_5',
     category: 'Combat',
     title: 'Active Boost Ignition',
     detail: 'Activate any Active Boost 20 times across runs to master arcane surge weaving.',
     reward: {
-      sp: 1,
-      shards: 16,
-      unlockItemId: 'WraithboneScythe',
-      unlockItemRarity: 'Rare',
-      summary: 'Unlocks Relic: Wraithbone Scythe · +1 SP · +16 Shards',
+      shards: 10,
+      bestiaryXp: 55,
+      summary: '+10 Shards · +55 Bestiary XP',
     },
     isComplete: (p) => (p.tacticalStats?.boostsCast ?? 0) >= 20,
     progress: (p) => {
@@ -455,135 +480,98 @@ export const TACTICAL_MASTERY_TASKS: TacticalMasteryTask[] = [
     },
   },
   {
-    id: 'tac_shrines_3',
-    category: 'Extraction',
-    title: 'Risk Shrine Consecrator',
-    detail: 'Complete 8 Cursed Risk Shrine rites across your runs.',
-    reward: {
-      sp: 1,
-      shards: 24,
-      unlockAbilityId: 'sanguine_harvest',
-      summary: 'Unlocks Passive Ability: Sanguine Harvest · +1 SP · +24 Shards',
-    },
-    isComplete: (p) => (p.tacticalStats?.shrinesCleared ?? 0) >= 8,
-    progress: (p) => {
-      const cur = Math.min(8, p.tacticalStats?.shrinesCleared ?? 0);
-      return { current: cur, target: 8, label: `${cur}/8 Shrines` };
-    },
-  },
-  {
-    id: 'tac_halfway_extract',
-    category: 'Extraction',
-    title: 'Tactical Mid-Song Evac',
-    detail: 'Extract safely through a 50% Halfway Extraction Portal 3 times.',
-    reward: {
-      sp: 1,
-      shards: 22,
-      unlockAbilityId: 'overclock_reflex',
-      summary: 'Unlocks Passive Ability: Overclock Reflex · +1 SP · +22 Shards',
-    },
-    isComplete: (p) => (p.tacticalStats?.halfwayExtracts ?? 0) >= 3,
-    progress: (p) => {
-      const cur = Math.min(3, p.tacticalStats?.halfwayExtracts ?? 0);
-      return { current: cur, target: 3, label: `${cur}/3 Mid-Song Evacs` };
-    },
-  },
-  {
     id: 'tac_boss_slayer',
     category: 'Archive Mastery',
     title: 'Warden Breaker',
-    detail: 'Slay 8 Mini-Bosses or Archive Main Bosses across your runs.',
+    detail: 'Slay 10 Mini-Bosses or Archive Main Bosses across your runs.',
     reward: {
       sp: 1,
-      shards: 30,
-      unlockItemId: 'SovereignCrownLance',
-      unlockItemRarity: 'Epic',
-      summary: 'Unlocks Relic: Sovereign Crown-Lance · +1 SP · +30 Shards',
+      shards: 18,
+      bestiaryXp: 90,
+      summary: '+1 SP · +18 Shards · +90 Bestiary XP',
     },
-    isComplete: (p) => Math.max(totalBossKills(p), p.tacticalStats?.bossesSlain ?? 0) >= 8,
+    isComplete: (p) => Math.max(totalBossKills(p), p.tacticalStats?.bossesSlain ?? 0) >= 10,
     progress: (p) => {
-      const cur = Math.min(8, Math.max(totalBossKills(p), p.tacticalStats?.bossesSlain ?? 0));
-      return { current: cur, target: 8, label: `${cur}/8 Bosses` };
+      const cur = Math.min(10, Math.max(totalBossKills(p), p.tacticalStats?.bossesSlain ?? 0));
+      return { current: cur, target: 10, label: `${cur}/10 Bosses` };
     },
   },
   {
     id: 'tac_high_risk',
     category: 'Extraction',
     title: 'High-Risk Courier',
-    detail: 'Complete 3 extractions on Risk Tier 1 or higher to claim Abyssal relic resonance.',
+    detail: 'Complete 5 extractions on Risk Tier 1 or higher.',
     reward: {
-      sp: 2,
-      shards: 35,
-      unlockItemId: 'AbyssalResonator',
-      unlockItemRarity: 'Epic',
-      summary: 'Unlocks Relic: Abyssal Resonator · +2 SP · +35 Shards',
+      sp: 1,
+      shards: 22,
+      bestiaryXp: 110,
+      summary: '+1 SP · +22 Shards · +110 Bestiary XP',
     },
-    isComplete: (p) => (p.tacticalStats?.highRiskExtracts ?? 0) >= 3,
+    isComplete: (p) => (p.tacticalStats?.highRiskExtracts ?? 0) >= 5,
     progress: (p) => {
-      const cur = Math.min(3, p.tacticalStats?.highRiskExtracts ?? 0);
-      return { current: cur, target: 3, label: `${cur}/3 Risk Extracts` };
+      const cur = Math.min(5, p.tacticalStats?.highRiskExtracts ?? 0);
+      return { current: cur, target: 5, label: `${cur}/5 Risk Extracts` };
     },
   },
   {
     id: 'tac_encore_master',
     category: 'Archive Mastery',
     title: 'Encore Survivor',
-    detail: 'Complete 2 Encore Loop extractions or defeat 2 Encore Monster Bosses.',
+    detail: 'Complete 3 Encore Loop extractions or defeat 3 Encore Monster Bosses.',
     reward: {
-      sp: 2,
-      shards: 50,
-      unlockItemId: 'TidebreakerHarpoon',
-      unlockItemRarity: 'Legendary',
-      summary: 'Unlocks Legendary Tidebreaker Harpoon · +2 SP · +50 Shards',
+      sp: 1,
+      shards: 28,
+      bestiaryXp: 140,
+      summary: '+1 SP · +28 Shards · +140 Bestiary XP',
     },
     isComplete: (p) =>
-      (p.tacticalStats?.encoreClears ?? 0) >= 2 ||
+      (p.tacticalStats?.encoreClears ?? 0) >= 3 ||
       (p.lexiconKills.OverclockedSovereignBoss ?? 0) +
         (p.lexiconKills.ShatteredHeartMonsterBoss ?? 0) >=
-        2,
+        3,
     progress: (p) => {
       const count = Math.min(
-        2,
+        3,
         Math.max(
           p.tacticalStats?.encoreClears ?? 0,
           (p.lexiconKills.OverclockedSovereignBoss ?? 0) +
             (p.lexiconKills.ShatteredHeartMonsterBoss ?? 0),
         ),
       );
-      return { current: count, target: 2, label: `${count}/2 Encores` };
+      return { current: count, target: 3, label: `${count}/3 Encores` };
     },
   },
-  // --- EXPANDED TACTICAL MASTERY TASKS (Shards, Bestiary XP & Relics — Balanced SP) ---
+  // --- EXPANDED TACTICAL MASTERY TASKS (Modest Shards & Bestiary XP) ---
   {
     id: 'tac_crit_calibrator',
     category: 'Combat',
     title: 'Critical Fracture Calibration',
-    detail: 'Land 300 Critical Hits across runs to refine lethal precision.',
+    detail: 'Land 500 Critical Hits across runs to refine lethal precision.',
     reward: {
-      shards: 26,
-      bestiaryXp: 120,
-      summary: '+26 Shards · +120 Bestiary XP',
+      shards: 16,
+      bestiaryXp: 70,
+      summary: '+16 Shards · +70 Bestiary XP',
     },
-    isComplete: (p) => (p.tacticalStats?.totalCrits ?? 0) >= 300,
+    isComplete: (p) => (p.tacticalStats?.totalCrits ?? 0) >= 500,
     progress: (p) => {
-      const cur = Math.min(300, p.tacticalStats?.totalCrits ?? 0);
-      return { current: cur, target: 300, label: `${cur}/300 Crits` };
+      const cur = Math.min(500, p.tacticalStats?.totalCrits ?? 0);
+      return { current: cur, target: 500, label: `${cur}/500 Crits` };
     },
   },
   {
     id: 'tac_anvil_reforger',
     category: 'Archive Mastery',
     title: 'Lager Bot Regular',
-    detail: 'Reforge relics 10 times at Lager Bot’s Forge to tune corrupt affixes.',
+    detail: 'Reforge relics 15 times at Lager Bot’s Forge to tune corrupt affixes.',
     reward: {
-      shards: 32,
-      bestiaryXp: 95,
-      summary: '+32 Shards · +95 Bestiary XP',
+      shards: 18,
+      bestiaryXp: 65,
+      summary: '+18 Shards · +65 Bestiary XP',
     },
-    isComplete: (p) => (p.totalReforges ?? 0) >= 10,
+    isComplete: (p) => (p.totalReforges ?? 0) >= 15,
     progress: (p) => {
-      const cur = Math.min(10, p.totalReforges ?? 0);
-      return { current: cur, target: 10, label: `${cur}/10 Reforges` };
+      const cur = Math.min(15, p.totalReforges ?? 0);
+      return { current: cur, target: 15, label: `${cur}/15 Reforges` };
     },
   },
   {
@@ -592,11 +580,9 @@ export const TACTICAL_MASTERY_TASKS: TacticalMasteryTask[] = [
     title: 'Obsidian Satchel Gridmaster',
     detail: 'Slot 6 or more relics simultaneously inside your Glitch-Satchel.',
     reward: {
-      shards: 36,
-      bestiaryXp: 110,
-      unlockItemId: 'VoidCrystalCore',
-      unlockItemRarity: 'Rare',
-      summary: 'Unlocks Rare Void Crystal Core · +36 Shards · +110 Bestiary XP',
+      shards: 20,
+      bestiaryXp: 75,
+      summary: '+20 Shards · +75 Bestiary XP',
     },
     isComplete: (p) => p.equippedGrid.length >= 6,
     progress: (p) => {
@@ -610,9 +596,9 @@ export const TACTICAL_MASTERY_TASKS: TacticalMasteryTask[] = [
     title: 'Cursed Seal Bearer',
     detail: 'Unlock Rift Contract Seal III by conquering stacked Seal runs.',
     reward: {
-      shards: 48,
-      bestiaryXp: 180,
-      summary: '+48 Shards · +180 Bestiary XP',
+      shards: 26,
+      bestiaryXp: 110,
+      summary: '+26 Shards · +110 Bestiary XP',
     },
     isComplete: (p) => (p.unlockedContractTier ?? 1) >= 3,
     progress: (p) => {
@@ -624,41 +610,41 @@ export const TACTICAL_MASTERY_TASKS: TacticalMasteryTask[] = [
     id: 'tac_boost_virtuoso',
     category: 'Combat',
     title: 'Overdrive Virtuoso',
-    detail: 'Cast your Active Boost 75 times across live runs.',
+    detail: 'Cast your Active Boost 150 times across live runs.',
     reward: {
-      shards: 42,
-      bestiaryXp: 160,
-      summary: '+42 Shards · +160 Bestiary XP',
+      shards: 24,
+      bestiaryXp: 100,
+      summary: '+24 Shards · +100 Bestiary XP',
     },
-    isComplete: (p) => (p.tacticalStats?.boostsCast ?? 0) >= 75,
+    isComplete: (p) => (p.tacticalStats?.boostsCast ?? 0) >= 150,
     progress: (p) => {
-      const cur = Math.min(75, p.tacticalStats?.boostsCast ?? 0);
-      return { current: cur, target: 75, label: `${cur}/75 Casts` };
+      const cur = Math.min(150, p.tacticalStats?.boostsCast ?? 0);
+      return { current: cur, target: 150, label: `${cur}/150 Casts` };
     },
   },
   {
     id: 'tac_apex_shrine_warden',
     category: 'Extraction',
     title: 'Blood-Altar Zealot',
-    detail: 'Survive and complete 25 Cursed Risk Shrine rites across your career.',
+    detail: 'Survive and complete 30 Cursed Risk Shrine rites across your career.',
     reward: {
       sp: 1,
-      shards: 65,
-      bestiaryXp: 260,
-      summary: '+1 SP · +65 Shards · +260 Bestiary XP',
+      shards: 34,
+      bestiaryXp: 150,
+      summary: '+1 SP · +34 Shards · +150 Bestiary XP',
     },
-    isComplete: (p) => (p.tacticalStats?.shrinesCleared ?? 0) >= 25,
+    isComplete: (p) => (p.tacticalStats?.shrinesCleared ?? 0) >= 30,
     progress: (p) => {
-      const cur = Math.min(25, p.tacticalStats?.shrinesCleared ?? 0);
-      return { current: cur, target: 25, label: `${cur}/25 Shrines` };
+      const cur = Math.min(30, p.tacticalStats?.shrinesCleared ?? 0);
+      return { current: cur, target: 30, label: `${cur}/30 Shrines` };
     },
   },
 ];
 
 /**
- * Per-Enemy Bestiary Kill Mastery Milestones (4 Long-Term Claimable Tiers!)
- * - Standard foes: 10 / 50 / 1,000 / 10,000 kills
- * - Bosses & Mini-Bosses: 10 / 50 / 250 / 1,000 kills
+ * Per-Enemy Bestiary Kill Mastery Milestones (6 Long-Term Claimable Tiers!)
+ * - Standard foes: 50 / 250 / 2,500 / 10,000 / 35,000 / 100,000 kills
+ * - Bosses & Mini-Bosses: 10 / 25 / 75 / 200 / 400 / 750 kills
  */
 export function getEnemyBestiaryMilestones(archetype: EnemyArchetype): EnemyBestiaryMilestone[] {
   const def = ENEMY_CATALOG[archetype];
@@ -671,49 +657,74 @@ export function getEnemyBestiaryMilestones(archetype: EnemyArchetype): EnemyBest
         targetKills: 10,
         title: `Slay 10 ${def.name}s`,
         reward: {
-          sp: 1,
-          shards: 26,
-          bestiaryXp: 110,
-          summary: '+1 SP · +26 Shards · +110 Bestiary XP',
+          shards: 12,
+          bestiaryXp: 45,
+          summary: '+12 Shards · +45 Bestiary XP',
         },
       },
       {
         id: `bestiary_${archetype}_t2`,
         tier: 2,
         tierLabel: 'Tier II · Slayer',
-        targetKills: 50,
-        title: `Slay 50 ${def.name}s`,
+        targetKills: 25,
+        title: `Slay 25 ${def.name}s`,
         reward: {
-          sp: 2,
-          shards: 62,
-          bestiaryXp: 280,
-          summary: '+2 SP · +62 Shards · +280 Bestiary XP',
+          sp: 1,
+          shards: 24,
+          bestiaryXp: 100,
+          summary: '+1 SP · +24 Shards · +100 Bestiary XP',
         },
       },
       {
         id: `bestiary_${archetype}_t3`,
         tier: 3,
         tierLabel: 'Tier III · Executioner',
-        targetKills: 250,
-        title: `Slay 250 ${def.name}s`,
+        targetKills: 75,
+        title: `Slay 75 ${def.name}s`,
         reward: {
-          sp: 3,
-          shards: 135,
-          bestiaryXp: 680,
-          summary: '+3 SP · +135 Shards · +680 Bestiary XP',
+          sp: 1,
+          shards: 48,
+          bestiaryXp: 220,
+          summary: '+1 SP · +48 Shards · +220 Bestiary XP',
         },
       },
       {
         id: `bestiary_${archetype}_t4`,
         tier: 4,
-        tierLabel: 'Tier IV · Sovereign',
-        targetKills: 1000,
-        title: `Slay 1,000 ${def.name}s`,
+        tierLabel: 'Tier IV · Regicide',
+        targetKills: 200,
+        title: `Slay 200 ${def.name}s`,
         reward: {
-          sp: 4,
-          shards: 280,
-          bestiaryXp: 1600,
-          summary: '+4 SP · +280 Shards · +1,600 Bestiary XP',
+          sp: 2,
+          shards: 90,
+          bestiaryXp: 460,
+          summary: '+2 SP · +90 Shards · +460 Bestiary XP',
+        },
+      },
+      {
+        id: `bestiary_${archetype}_t5`,
+        tier: 5,
+        tierLabel: 'Tier V · Sovereign',
+        targetKills: 400,
+        title: `Slay 400 ${def.name}s`,
+        reward: {
+          sp: 2,
+          shards: 150,
+          bestiaryXp: 820,
+          summary: '+2 SP · +150 Shards · +820 Bestiary XP',
+        },
+      },
+      {
+        id: `bestiary_${archetype}_t6`,
+        tier: 6,
+        tierLabel: 'Tier VI · Mythic Bane',
+        targetKills: 750,
+        title: `Slay 750 ${def.name}s`,
+        reward: {
+          sp: 3,
+          shards: 240,
+          bestiaryXp: 1400,
+          summary: '+3 SP · +240 Shards · +1,400 Bestiary XP',
         },
       },
     ];
@@ -724,51 +735,76 @@ export function getEnemyBestiaryMilestones(archetype: EnemyArchetype): EnemyBest
       id: `bestiary_${archetype}_t1`,
       tier: 1,
       tierLabel: 'Tier I · Recon',
-      targetKills: 10,
-      title: `Purge 10 ${def.name}s`,
+      targetKills: 50,
+      title: `Purge 50 ${def.name}s`,
       reward: {
-        shards: 8,
-        bestiaryXp: 35,
-        summary: '+8 Shards · +35 Bestiary XP',
+        shards: 4,
+        bestiaryXp: 15,
+        summary: '+4 Shards · +15 Bestiary XP',
       },
     },
     {
       id: `bestiary_${archetype}_t2`,
       tier: 2,
       tierLabel: 'Tier II · Hunter',
-      targetKills: 50,
-      title: `Purge 50 ${def.name}s`,
+      targetKills: 250,
+      title: `Purge 250 ${def.name}s`,
       reward: {
-        sp: 1,
-        shards: 22,
-        bestiaryXp: 90,
-        summary: '+1 SP · +22 Shards · +90 Bestiary XP',
+        shards: 10,
+        bestiaryXp: 40,
+        summary: '+10 Shards · +40 Bestiary XP',
       },
     },
     {
       id: `bestiary_${archetype}_t3`,
       tier: 3,
       tierLabel: 'Tier III · Purge',
-      targetKills: 1000,
-      title: `Exterminate 1,000 ${def.name}s`,
+      targetKills: 2500,
+      title: `Exterminate 2,500 ${def.name}s`,
       reward: {
-        sp: 2,
-        shards: 60,
-        bestiaryXp: 320,
-        summary: '+2 SP · +60 Shards · +320 Bestiary XP',
+        sp: 1,
+        shards: 22,
+        bestiaryXp: 105,
+        summary: '+1 SP · +22 Shards · +105 Bestiary XP',
       },
     },
     {
       id: `bestiary_${archetype}_t4`,
       tier: 4,
-      tierLabel: 'Tier IV · Apex',
+      tierLabel: 'Tier IV · Scourge',
       targetKills: 10000,
       title: `Annihilate 10,000 ${def.name}s`,
       reward: {
-        sp: 3,
-        shards: 140,
-        bestiaryXp: 900,
-        summary: '+3 SP · +140 Shards · +900 Bestiary XP',
+        sp: 1,
+        shards: 45,
+        bestiaryXp: 240,
+        summary: '+1 SP · +45 Shards · +240 Bestiary XP',
+      },
+    },
+    {
+      id: `bestiary_${archetype}_t5`,
+      tier: 5,
+      tierLabel: 'Tier V · Reclaimer',
+      targetKills: 35000,
+      title: `Eradicate 35,000 ${def.name}s`,
+      reward: {
+        sp: 2,
+        shards: 85,
+        bestiaryXp: 500,
+        summary: '+2 SP · +85 Shards · +500 Bestiary XP',
+      },
+    },
+    {
+      id: `bestiary_${archetype}_t6`,
+      tier: 6,
+      tierLabel: 'Tier VI · Extinction',
+      targetKills: 100000,
+      title: `Obliterate 100,000 ${def.name}s`,
+      reward: {
+        sp: 2,
+        shards: 150,
+        bestiaryXp: 950,
+        summary: '+2 SP · +150 Shards · +950 Bestiary XP',
       },
     },
   ];
@@ -787,9 +823,8 @@ export function xpThresholdForBestiaryLevel(lvl: number): number {
 }
 
 export function getBestiaryLevelReward(level: number): ProgressionReward {
-  const isMilestone = level % 5 === 0;
-  const sp = isMilestone ? 2 : 1;
-  const shards = 10 + level * 4;
+  const sp = 1;
+  const shards = 6 + level * 2;
   return {
     sp,
     shards,
@@ -846,23 +881,25 @@ export function computeBestiaryProgress(profile: PlayerProfile): BestiaryPassive
 }
 
 /**
- * EXPANDED ARCHIVE ACHIEVEMENTS
- * - Per-Skill Kill Mastery Ladders across all 9 Core Skills (10 / 50 / 1,000 / 10,000 kills)
- * - Critical Mastery, Total Purge, Boss Mastery (10 / 50 / 250 / 1,000), & Extraction Feats
+ * EXPANDED 6-TIER ARCHIVE ACHIEVEMENTS (Tight Early Economy · Long-Term Progression)
+ * - Per-Skill Kill Mastery Ladders across all 9 Core Skills (50 / 250 / 2,500 / 10,000 / 35,000 / 100,000 kills)
+ * - Total Purge (50 / 250 / 2,500 / 10,000 / 35,000 / 100,000), Crits, Bosses, Extractions, Shrines, Reforges & Boosts
  */
 function buildSkillKillAchievements(): ArchiveAchievementEntry[] {
   const tiers: Array<{
-    tier: 1 | 2 | 3 | 4;
+    tier: 1 | 2 | 3 | 4 | 5 | 6;
     label: string;
     target: number;
     sp: number;
     shards: number;
     bestiaryXp: number;
   }> = [
-    { tier: 1, label: 'Tier I', target: 25, sp: 0, shards: 8, bestiaryXp: 30 },
-    { tier: 2, label: 'Tier II', target: 150, sp: 1, shards: 22, bestiaryXp: 85 },
-    { tier: 3, label: 'Tier III', target: 1000, sp: 2, shards: 62, bestiaryXp: 300 },
-    { tier: 4, label: 'Tier IV', target: 10000, sp: 3, shards: 150, bestiaryXp: 900 },
+    { tier: 1, label: 'Tier I', target: 50, sp: 0, shards: 4, bestiaryXp: 15 },
+    { tier: 2, label: 'Tier II', target: 250, sp: 0, shards: 8, bestiaryXp: 35 },
+    { tier: 3, label: 'Tier III', target: 2500, sp: 1, shards: 18, bestiaryXp: 90 },
+    { tier: 4, label: 'Tier IV', target: 10000, sp: 1, shards: 36, bestiaryXp: 210 },
+    { tier: 5, label: 'Tier V', target: 35000, sp: 2, shards: 70, bestiaryXp: 450 },
+    { tier: 6, label: 'Tier VI', target: 100000, sp: 2, shards: 130, bestiaryXp: 900 },
   ];
 
   const entries: ArchiveAchievementEntry[] = [];
@@ -898,16 +935,16 @@ function buildSkillKillAchievements(): ArchiveAchievementEntry[] {
 export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
   ...buildSkillKillAchievements(),
 
-  // Critical Mastery Ladder
+  // Critical Mastery Ladder (6 Tiers: 100 -> 500 -> 2,500 -> 10,000 -> 35,000 -> 100,000)
   {
     id: 'ach_crits_t1',
     category: 'Combat & Crits',
     tier: 1,
     tierLabel: 'Tier I',
-    title: 'Precision Fracture (50 Crits)',
-    detail: 'Land 50 Critical Hits across any archive runs.',
-    target: 50,
-    reward: { shards: 12, bestiaryXp: 45, summary: '+12 Shards · +45 Bestiary XP' },
+    title: 'Precision Fracture (100 Crits)',
+    detail: 'Land 100 Critical Hits across any archive runs.',
+    target: 100,
+    reward: { shards: 6, bestiaryXp: 20, summary: '+6 Shards · +20 Bestiary XP' },
     getCurrent: (p) => p.tacticalStats?.totalCrits ?? 0,
   },
   {
@@ -918,7 +955,7 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     title: 'Lethal Cadence (500 Crits)',
     detail: 'Land 500 Critical Hits across any archive runs.',
     target: 500,
-    reward: { sp: 1, shards: 32, bestiaryXp: 140, summary: '+1 SP · +32 Shards · +140 Bestiary XP' },
+    reward: { shards: 14, bestiaryXp: 55, summary: '+14 Shards · +55 Bestiary XP' },
     getCurrent: (p) => p.tacticalStats?.totalCrits ?? 0,
   },
   {
@@ -926,10 +963,10 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     category: 'Combat & Crits',
     tier: 3,
     tierLabel: 'Tier III',
-    title: 'Heartseeker Overload (5,000 Crits)',
-    detail: 'Land 5,000 Critical Hits across any archive runs.',
-    target: 5000,
-    reward: { sp: 2, shards: 95, bestiaryXp: 460, summary: '+2 SP · +95 Shards · +460 Bestiary XP' },
+    title: 'Heartseeker Overload (2,500 Crits)',
+    detail: 'Land 2,500 Critical Hits across any archive runs.',
+    target: 2500,
+    reward: { sp: 1, shards: 28, bestiaryXp: 140, summary: '+1 SP · +28 Shards · +140 Bestiary XP' },
     getCurrent: (p) => p.tacticalStats?.totalCrits ?? 0,
   },
   {
@@ -937,28 +974,50 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     category: 'Combat & Crits',
     tier: 4,
     tierLabel: 'Tier IV',
-    title: 'Singularity Edge (25,000 Crits)',
-    detail: 'Land 25,000 Critical Hits across your GlitchBorn career.',
-    target: 25000,
+    title: 'Singularity Edge (10,000 Crits)',
+    detail: 'Land 10,000 Critical Hits across your GlitchBorn career.',
+    target: 10000,
+    reward: { sp: 1, shards: 55, bestiaryXp: 320, summary: '+1 SP · +55 Shards · +320 Bestiary XP' },
+    getCurrent: (p) => p.tacticalStats?.totalCrits ?? 0,
+  },
+  {
+    id: 'ach_crits_t5',
+    category: 'Combat & Crits',
+    tier: 5,
+    tierLabel: 'Tier V',
+    title: 'Fatal Resonance (35,000 Crits)',
+    detail: 'Land 35,000 Critical Hits across your GlitchBorn career.',
+    target: 35000,
+    reward: { sp: 2, shards: 110, bestiaryXp: 650, summary: '+2 SP · +110 Shards · +650 Bestiary XP' },
+    getCurrent: (p) => p.tacticalStats?.totalCrits ?? 0,
+  },
+  {
+    id: 'ach_crits_t6',
+    category: 'Combat & Crits',
+    tier: 6,
+    tierLabel: 'Tier VI',
+    title: 'Absolute Surgical Apex (100,000 Crits)',
+    detail: 'Land 100,000 Critical Hits across your GlitchBorn career.',
+    target: 100000,
     reward: {
-      sp: 4,
-      shards: 220,
+      sp: 3,
+      shards: 200,
       bestiaryXp: 1200,
-      summary: '+4 SP · +220 Shards · +1,200 Bestiary XP',
+      summary: '+3 SP · +200 Shards · +1,200 Bestiary XP',
     },
     getCurrent: (p) => p.tacticalStats?.totalCrits ?? 0,
   },
 
-  // Total Purge Ladder
+  // Total Purge Ladder (6 Tiers: 50 -> 250 -> 2,500 -> 10,000 -> 35,000 -> 100,000)
   {
     id: 'ach_purge_t1',
     category: 'Combat & Crits',
     tier: 1,
     tierLabel: 'Tier I',
-    title: 'Static Sweeper (100 Kills)',
-    detail: 'Purge 100 total Glitchverse foes across all archives.',
-    target: 100,
-    reward: { shards: 14, bestiaryXp: 60, summary: '+14 Shards · +60 Bestiary XP' },
+    title: 'Static Sweeper (50 Kills)',
+    detail: 'Purge 50 total Glitchverse foes across all archives.',
+    target: 50,
+    reward: { shards: 5, bestiaryXp: 20, summary: '+5 Shards · +20 Bestiary XP' },
     getCurrent: (p) => p.totalKills,
   },
   {
@@ -966,10 +1025,10 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     category: 'Combat & Crits',
     tier: 2,
     tierLabel: 'Tier II',
-    title: 'Crypt Reclaimer (1,000 Kills)',
-    detail: 'Purge 1,000 total Glitchverse foes across all archives.',
-    target: 1000,
-    reward: { sp: 2, shards: 55, bestiaryXp: 280, summary: '+2 SP · +55 Shards · +280 Bestiary XP' },
+    title: 'Crypt Reclaimer (250 Kills)',
+    detail: 'Purge 250 total Glitchverse foes across all archives.',
+    target: 250,
+    reward: { shards: 12, bestiaryXp: 50, summary: '+12 Shards · +50 Bestiary XP' },
     getCurrent: (p) => p.totalKills,
   },
   {
@@ -977,15 +1036,10 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     category: 'Combat & Crits',
     tier: 3,
     tierLabel: 'Tier III',
-    title: 'Cathedral Scourge (10,000 Kills)',
-    detail: 'Purge 10,000 total Glitchverse foes across all archives.',
-    target: 10000,
-    reward: {
-      sp: 3,
-      shards: 170,
-      bestiaryXp: 900,
-      summary: '+3 SP · +170 Shards · +900 Bestiary XP',
-    },
+    title: 'Signal Cleanser (2,500 Kills)',
+    detail: 'Purge 2,500 total Glitchverse foes across all archives.',
+    target: 2500,
+    reward: { sp: 1, shards: 28, bestiaryXp: 145, summary: '+1 SP · +28 Shards · +145 Bestiary XP' },
     getCurrent: (p) => p.totalKills,
   },
   {
@@ -993,19 +1047,51 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     category: 'Combat & Crits',
     tier: 4,
     tierLabel: 'Tier IV',
-    title: 'Glitchverse Extinction (50,000 Kills)',
-    detail: 'Purge 50,000 total Glitchverse foes across your career.',
-    target: 50000,
+    title: 'Cathedral Scourge (10,000 Kills)',
+    detail: 'Purge 10,000 total Glitchverse foes across all archives.',
+    target: 10000,
     reward: {
-      sp: 5,
-      shards: 380,
-      bestiaryXp: 2100,
-      summary: '+5 SP · +380 Shards · +2,100 Bestiary XP',
+      sp: 1,
+      shards: 60,
+      bestiaryXp: 340,
+      summary: '+1 SP · +60 Shards · +340 Bestiary XP',
+    },
+    getCurrent: (p) => p.totalKills,
+  },
+  {
+    id: 'ach_purge_t5',
+    category: 'Combat & Crits',
+    tier: 5,
+    tierLabel: 'Tier V',
+    title: 'Archive Annihilator (35,000 Kills)',
+    detail: 'Purge 35,000 total Glitchverse foes across your career.',
+    target: 35000,
+    reward: {
+      sp: 2,
+      shards: 120,
+      bestiaryXp: 700,
+      summary: '+2 SP · +120 Shards · +700 Bestiary XP',
+    },
+    getCurrent: (p) => p.totalKills,
+  },
+  {
+    id: 'ach_purge_t6',
+    category: 'Combat & Crits',
+    tier: 6,
+    tierLabel: 'Tier VI',
+    title: 'Glitchverse Extinction (100,000 Kills)',
+    detail: 'Purge 100,000 total Glitchverse foes across your career.',
+    target: 100000,
+    reward: {
+      sp: 3,
+      shards: 220,
+      bestiaryXp: 1350,
+      summary: '+3 SP · +220 Shards · +1,350 Bestiary XP',
     },
     getCurrent: (p) => p.totalKills,
   },
 
-  // Boss Mastery Ladder (10 / 50 / 250 / 1,000)
+  // Boss Mastery Ladder (6 Tiers: 10 -> 25 -> 75 -> 200 -> 400 -> 750)
   {
     id: 'ach_boss_t1',
     category: 'Boss Feats',
@@ -1014,12 +1100,7 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     title: 'Crownbreaker (10 Bosses)',
     detail: 'Defeat 10 Mini-Bosses, Main Bosses, or Encore Bosses.',
     target: 10,
-    reward: {
-      sp: 1,
-      shards: 34,
-      bestiaryXp: 140,
-      summary: '+1 SP · +34 Shards · +140 Bestiary XP',
-    },
+    reward: { shards: 14, bestiaryXp: 50, summary: '+14 Shards · +50 Bestiary XP' },
     getCurrent: (p) => Math.max(totalBossKills(p), p.tacticalStats?.bossesSlain ?? 0),
   },
   {
@@ -1027,15 +1108,10 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     category: 'Boss Feats',
     tier: 2,
     tierLabel: 'Tier II',
-    title: 'Warden Nemesis (50 Bosses)',
-    detail: 'Defeat 50 Mini-Bosses, Main Bosses, or Encore Bosses.',
-    target: 50,
-    reward: {
-      sp: 2,
-      shards: 82,
-      bestiaryXp: 350,
-      summary: '+2 SP · +82 Shards · +350 Bestiary XP',
-    },
+    title: 'Warden Nemesis (25 Bosses)',
+    detail: 'Defeat 25 Mini-Bosses, Main Bosses, or Encore Bosses.',
+    target: 25,
+    reward: { sp: 1, shards: 26, bestiaryXp: 110, summary: '+1 SP · +26 Shards · +110 Bestiary XP' },
     getCurrent: (p) => Math.max(totalBossKills(p), p.tacticalStats?.bossesSlain ?? 0),
   },
   {
@@ -1043,15 +1119,10 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     category: 'Boss Feats',
     tier: 3,
     tierLabel: 'Tier III',
-    title: 'Regicide Engine (250 Bosses)',
-    detail: 'Defeat 250 Mini-Bosses, Main Bosses, or Encore Bosses.',
-    target: 250,
-    reward: {
-      sp: 3,
-      shards: 185,
-      bestiaryXp: 850,
-      summary: '+3 SP · +185 Shards · +850 Bestiary XP',
-    },
+    title: 'Regicide Engine (75 Bosses)',
+    detail: 'Defeat 75 Mini-Bosses, Main Bosses, or Encore Bosses.',
+    target: 75,
+    reward: { sp: 1, shards: 54, bestiaryXp: 260, summary: '+1 SP · +54 Shards · +260 Bestiary XP' },
     getCurrent: (p) => Math.max(totalBossKills(p), p.tacticalStats?.bossesSlain ?? 0),
   },
   {
@@ -1059,19 +1130,41 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     category: 'Boss Feats',
     tier: 4,
     tierLabel: 'Tier IV',
-    title: 'Sovereign Ender (1,000 Bosses)',
-    detail: 'Defeat 1,000 Bosses across the Glitchverse.',
-    target: 1000,
+    title: 'Throne Shatterer (200 Bosses)',
+    detail: 'Defeat 200 Bosses across the Glitchverse.',
+    target: 200,
+    reward: { sp: 2, shards: 100, bestiaryXp: 520, summary: '+2 SP · +100 Shards · +520 Bestiary XP' },
+    getCurrent: (p) => Math.max(totalBossKills(p), p.tacticalStats?.bossesSlain ?? 0),
+  },
+  {
+    id: 'ach_boss_t5',
+    category: 'Boss Feats',
+    tier: 5,
+    tierLabel: 'Tier V',
+    title: 'Sovereign Ender (400 Bosses)',
+    detail: 'Defeat 400 Bosses across the Glitchverse.',
+    target: 400,
+    reward: { sp: 2, shards: 165, bestiaryXp: 900, summary: '+2 SP · +165 Shards · +900 Bestiary XP' },
+    getCurrent: (p) => Math.max(totalBossKills(p), p.tacticalStats?.bossesSlain ?? 0),
+  },
+  {
+    id: 'ach_boss_t6',
+    category: 'Boss Feats',
+    tier: 6,
+    tierLabel: 'Tier VI',
+    title: 'Eternal Deicide (750 Bosses)',
+    detail: 'Defeat 750 Bosses across the Glitchverse.',
+    target: 750,
     reward: {
-      sp: 5,
-      shards: 420,
-      bestiaryXp: 2100,
-      summary: '+5 SP · +420 Shards · +2,100 Bestiary XP',
+      sp: 3,
+      shards: 260,
+      bestiaryXp: 1500,
+      summary: '+3 SP · +260 Shards · +1,500 Bestiary XP',
     },
     getCurrent: (p) => Math.max(totalBossKills(p), p.tacticalStats?.bossesSlain ?? 0),
   },
 
-  // Extraction & Shrine Feats
+  // Extraction Ladder (6 Tiers: 5 -> 15 -> 40 -> 100 -> 250 -> 500)
   {
     id: 'ach_extract_t1',
     category: 'Extraction',
@@ -1080,7 +1173,7 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     title: 'Signal Runner (5 Extractions)',
     detail: 'Extract safely from 5 archive runs.',
     target: 5,
-    reward: { sp: 1, shards: 24, bestiaryXp: 90, summary: '+1 SP · +24 Shards · +90 Bestiary XP' },
+    reward: { shards: 10, bestiaryXp: 40, summary: '+10 Shards · +40 Bestiary XP' },
     getCurrent: (p) => p.totalExtractedRuns,
   },
   {
@@ -1088,12 +1181,58 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     category: 'Extraction',
     tier: 2,
     tierLabel: 'Tier II',
-    title: 'Veteran Courier (25 Extractions)',
-    detail: 'Extract safely from 25 archive runs.',
-    target: 25,
-    reward: { sp: 2, shards: 68, bestiaryXp: 290, summary: '+2 SP · +68 Shards · +290 Bestiary XP' },
+    title: 'Veteran Courier (15 Extractions)',
+    detail: 'Extract safely from 15 archive runs.',
+    target: 15,
+    reward: { sp: 1, shards: 22, bestiaryXp: 95, summary: '+1 SP · +22 Shards · +95 Bestiary XP' },
     getCurrent: (p) => p.totalExtractedRuns,
   },
+  {
+    id: 'ach_extract_t3',
+    category: 'Extraction',
+    tier: 3,
+    tierLabel: 'Tier III',
+    title: 'Phantom Smuggler (40 Extractions)',
+    detail: 'Extract safely from 40 archive runs.',
+    target: 40,
+    reward: { sp: 1, shards: 45, bestiaryXp: 210, summary: '+1 SP · +45 Shards · +210 Bestiary XP' },
+    getCurrent: (p) => p.totalExtractedRuns,
+  },
+  {
+    id: 'ach_extract_t4',
+    category: 'Extraction',
+    tier: 4,
+    tierLabel: 'Tier IV',
+    title: 'Archive Ghost (100 Extractions)',
+    detail: 'Extract safely from 100 archive runs.',
+    target: 100,
+    reward: { sp: 1, shards: 85, bestiaryXp: 420, summary: '+1 SP · +85 Shards · +420 Bestiary XP' },
+    getCurrent: (p) => p.totalExtractedRuns,
+  },
+  {
+    id: 'ach_extract_t5',
+    category: 'Extraction',
+    tier: 5,
+    tierLabel: 'Tier V',
+    title: 'Rift Sovereign (250 Extractions)',
+    detail: 'Extract safely from 250 archive runs.',
+    target: 250,
+    reward: { sp: 2, shards: 140, bestiaryXp: 750, summary: '+2 SP · +140 Shards · +750 Bestiary XP' },
+    getCurrent: (p) => p.totalExtractedRuns,
+  },
+  {
+    id: 'ach_extract_t6',
+    category: 'Extraction',
+    tier: 6,
+    tierLabel: 'Tier VI',
+    title: 'Immortal Courier (500 Extractions)',
+    detail: 'Extract safely from 500 archive runs.',
+    target: 500,
+    reward: { sp: 2, shards: 220, bestiaryXp: 1200, summary: '+2 SP · +220 Shards · +1,200 Bestiary XP' },
+    getCurrent: (p) => p.totalExtractedRuns,
+  },
+
+  // Shrine Ladder (6 Tiers: 10 -> 30 -> 75 -> 200 -> 500 -> 1,000)
   {
     id: 'ach_shrine_t1',
     category: 'Extraction',
@@ -1102,7 +1241,7 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     title: 'Altar Defier (10 Shrines)',
     detail: 'Ignite and survive 10 Risk Shrines during runs.',
     target: 10,
-    reward: { sp: 1, shards: 28, bestiaryXp: 120, summary: '+1 SP · +28 Shards · +120 Bestiary XP' },
+    reward: { shards: 12, bestiaryXp: 50, summary: '+12 Shards · +50 Bestiary XP' },
     getCurrent: (p) => p.tacticalStats?.shrinesCleared ?? 0,
   },
   {
@@ -1110,12 +1249,58 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     category: 'Extraction',
     tier: 2,
     tierLabel: 'Tier II',
-    title: 'Cataclysm Caller (50 Shrines)',
-    detail: 'Ignite and survive 50 Risk Shrines during runs.',
-    target: 50,
-    reward: { sp: 2, shards: 90, bestiaryXp: 400, summary: '+2 SP · +90 Shards · +400 Bestiary XP' },
+    title: 'Omen Keeper (30 Shrines)',
+    detail: 'Ignite and survive 30 Risk Shrines during runs.',
+    target: 30,
+    reward: { sp: 1, shards: 26, bestiaryXp: 115, summary: '+1 SP · +26 Shards · +115 Bestiary XP' },
     getCurrent: (p) => p.tacticalStats?.shrinesCleared ?? 0,
   },
+  {
+    id: 'ach_shrine_t3',
+    category: 'Extraction',
+    tier: 3,
+    tierLabel: 'Tier III',
+    title: 'Cataclysm Caller (75 Shrines)',
+    detail: 'Ignite and survive 75 Risk Shrines during runs.',
+    target: 75,
+    reward: { sp: 1, shards: 50, bestiaryXp: 240, summary: '+1 SP · +50 Shards · +240 Bestiary XP' },
+    getCurrent: (p) => p.tacticalStats?.shrinesCleared ?? 0,
+  },
+  {
+    id: 'ach_shrine_t4',
+    category: 'Extraction',
+    tier: 4,
+    tierLabel: 'Tier IV',
+    title: 'Rite Profaner (200 Shrines)',
+    detail: 'Ignite and survive 200 Risk Shrines during runs.',
+    target: 200,
+    reward: { sp: 1, shards: 90, bestiaryXp: 460, summary: '+1 SP · +90 Shards · +460 Bestiary XP' },
+    getCurrent: (p) => p.tacticalStats?.shrinesCleared ?? 0,
+  },
+  {
+    id: 'ach_shrine_t5',
+    category: 'Extraction',
+    tier: 5,
+    tierLabel: 'Tier V',
+    title: 'Cursed Hierophant (500 Shrines)',
+    detail: 'Ignite and survive 500 Risk Shrines during runs.',
+    target: 500,
+    reward: { sp: 2, shards: 150, bestiaryXp: 820, summary: '+2 SP · +150 Shards · +820 Bestiary XP' },
+    getCurrent: (p) => p.tacticalStats?.shrinesCleared ?? 0,
+  },
+  {
+    id: 'ach_shrine_t6',
+    category: 'Extraction',
+    tier: 6,
+    tierLabel: 'Tier VI',
+    title: 'Altar Sovereign (1,000 Shrines)',
+    detail: 'Ignite and survive 1,000 Risk Shrines during runs.',
+    target: 1000,
+    reward: { sp: 2, shards: 240, bestiaryXp: 1300, summary: '+2 SP · +240 Shards · +1,300 Bestiary XP' },
+    getCurrent: (p) => p.tacticalStats?.shrinesCleared ?? 0,
+  },
+
+  // Song Clears & Key Milestones
   {
     id: 'ach_song_feed_king',
     category: 'Boss Feats',
@@ -1124,7 +1309,7 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     title: 'Feed King Dethroned',
     detail: 'Survive the full Feed King broadcast and defeat the Feed King Main Boss.',
     target: 1,
-    reward: { sp: 2, shards: 45, bestiaryXp: 180, summary: '+2 SP · +45 Shards · +180 Bestiary XP' },
+    reward: { sp: 1, shards: 20, bestiaryXp: 90, summary: '+1 SP · +20 Shards · +90 Bestiary XP' },
     getCurrent: (p) => Math.max(p.lexiconKills.FeedKingMainBoss ?? 0, p.tacticalStats?.feedKingClears ?? 0),
   },
   {
@@ -1135,7 +1320,7 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     title: 'ER Discharged',
     detail: 'Endure all 3:32 of Fateful in the Glitched ER and defeat the Waiting Room Reaper.',
     target: 1,
-    reward: { sp: 2, shards: 60, bestiaryXp: 240, summary: '+2 SP · +60 Shards · +240 Bestiary XP' },
+    reward: { sp: 1, shards: 26, bestiaryXp: 120, summary: '+1 SP · +26 Shards · +120 Bestiary XP' },
     getCurrent: (p) => Math.max(p.lexiconKills.WaitingRoomReaperBoss ?? 0, p.tacticalStats?.fatefulClears ?? 0),
   },
   {
@@ -1146,7 +1331,7 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     title: 'Smart Retreat (3 Halfway Extracts)',
     detail: 'Bank your haul safely via the 50% Halfway Extraction Portal 3 times to build strength.',
     target: 3,
-    reward: { sp: 1, shards: 26, bestiaryXp: 110, summary: '+1 SP · +26 Shards · +110 Bestiary XP' },
+    reward: { shards: 14, bestiaryXp: 60, summary: '+14 Shards · +60 Bestiary XP' },
     getCurrent: (p) => p.tacticalStats?.halfwayExtracts ?? 0,
   },
   {
@@ -1154,14 +1339,14 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     category: 'Extraction',
     tier: 3,
     tierLabel: 'Milestone',
-    title: 'Against the Odds (3 High-Risk Extracts)',
-    detail: 'Extract safely on Risk Tier +1 or higher 3 times.',
-    target: 3,
-    reward: { sp: 2, shards: 72, bestiaryXp: 300, summary: '+2 SP · +72 Shards · +300 Bestiary XP' },
+    title: 'Against the Odds (5 High-Risk Extracts)',
+    detail: 'Extract safely on Risk Tier +1 or higher 5 times.',
+    target: 5,
+    reward: { sp: 1, shards: 36, bestiaryXp: 150, summary: '+1 SP · +36 Shards · +150 Bestiary XP' },
     getCurrent: (p) => p.tacticalStats?.highRiskExtracts ?? 0,
   },
 
-  // --- EXPANDED ARCHIVE ACHIEVEMENTS (Deep Replayability · Tight SP & Shard Economy) ---
+  // Reforge Ladder (6 Tiers: 5 -> 20 -> 60 -> 150 -> 350 -> 750)
   {
     id: 'ach_reforge_t1',
     category: 'Extraction',
@@ -1170,7 +1355,7 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     title: 'Sparks on the Anvil (5 Reforges)',
     detail: 'Reforge relic affixes 5 times at Lager Bot’s Forge.',
     target: 5,
-    reward: { shards: 18, bestiaryXp: 60, summary: '+18 Shards · +60 Bestiary XP' },
+    reward: { shards: 8, bestiaryXp: 25, summary: '+8 Shards · +25 Bestiary XP' },
     getCurrent: (p) => p.totalReforges ?? 0,
   },
   {
@@ -1178,10 +1363,10 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     category: 'Extraction',
     tier: 2,
     tierLabel: 'Tier II',
-    title: 'Runesmith Obsession (25 Reforges)',
-    detail: 'Reforge relic affixes 25 times in pursuit of peak stat rolls.',
-    target: 25,
-    reward: { shards: 52, bestiaryXp: 190, summary: '+52 Shards · +190 Bestiary XP' },
+    title: 'Runesmith Obsession (20 Reforges)',
+    detail: 'Reforge relic affixes 20 times in pursuit of peak stat rolls.',
+    target: 20,
+    reward: { shards: 20, bestiaryXp: 75, summary: '+20 Shards · +75 Bestiary XP' },
     getCurrent: (p) => p.totalReforges ?? 0,
   },
   {
@@ -1189,12 +1374,47 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     category: 'Extraction',
     tier: 3,
     tierLabel: 'Tier III',
-    title: 'Master of the Static Forge (75 Reforges)',
-    detail: 'Reforge relic affixes 75 times at Lager Bot’s anvil.',
-    target: 75,
-    reward: { sp: 1, shards: 115, bestiaryXp: 460, summary: '+1 SP · +115 Shards · +460 Bestiary XP' },
+    title: 'Master of the Static Forge (60 Reforges)',
+    detail: 'Reforge relic affixes 60 times at Lager Bot’s anvil.',
+    target: 60,
+    reward: { sp: 1, shards: 42, bestiaryXp: 180, summary: '+1 SP · +42 Shards · +180 Bestiary XP' },
     getCurrent: (p) => p.totalReforges ?? 0,
   },
+  {
+    id: 'ach_reforge_t4',
+    category: 'Extraction',
+    tier: 4,
+    tierLabel: 'Tier IV',
+    title: 'Obsidian Artificer (150 Reforges)',
+    detail: 'Reforge relic affixes 150 times at Lager Bot’s anvil.',
+    target: 150,
+    reward: { sp: 1, shards: 75, bestiaryXp: 360, summary: '+1 SP · +75 Shards · +360 Bestiary XP' },
+    getCurrent: (p) => p.totalReforges ?? 0,
+  },
+  {
+    id: 'ach_reforge_t5',
+    category: 'Extraction',
+    tier: 5,
+    tierLabel: 'Tier V',
+    title: 'Grand Relic Alchemist (350 Reforges)',
+    detail: 'Reforge relic affixes 350 times at Lager Bot’s anvil.',
+    target: 350,
+    reward: { sp: 2, shards: 125, bestiaryXp: 680, summary: '+2 SP · +125 Shards · +680 Bestiary XP' },
+    getCurrent: (p) => p.totalReforges ?? 0,
+  },
+  {
+    id: 'ach_reforge_t6',
+    category: 'Extraction',
+    tier: 6,
+    tierLabel: 'Tier VI',
+    title: 'Eternal Anvil Sovereign (750 Reforges)',
+    detail: 'Reforge relic affixes 750 times at Lager Bot’s anvil.',
+    target: 750,
+    reward: { sp: 2, shards: 200, bestiaryXp: 1100, summary: '+2 SP · +200 Shards · +1,100 Bestiary XP' },
+    getCurrent: (p) => p.totalReforges ?? 0,
+  },
+
+  // Active Boosts Ladder (6 Tiers: 25 -> 100 -> 350 -> 1,000 -> 2,500 -> 6,000)
   {
     id: 'ach_boosts_t1',
     category: 'Combat & Crits',
@@ -1203,7 +1423,7 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     title: 'Surge Initiate (25 Boosts)',
     detail: 'Trigger Active Boosts 25 times in live combat.',
     target: 25,
-    reward: { shards: 16, bestiaryXp: 70, summary: '+16 Shards · +70 Bestiary XP' },
+    reward: { shards: 8, bestiaryXp: 30, summary: '+8 Shards · +30 Bestiary XP' },
     getCurrent: (p) => p.tacticalStats?.boostsCast ?? 0,
   },
   {
@@ -1211,10 +1431,10 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     category: 'Combat & Crits',
     tier: 2,
     tierLabel: 'Tier II',
-    title: 'Tempo Overclocker (150 Boosts)',
-    detail: 'Trigger Active Boosts 150 times across your runs.',
-    target: 150,
-    reward: { shards: 54, bestiaryXp: 230, summary: '+54 Shards · +230 Bestiary XP' },
+    title: 'Tempo Overclocker (100 Boosts)',
+    detail: 'Trigger Active Boosts 100 times across your runs.',
+    target: 100,
+    reward: { shards: 18, bestiaryXp: 80, summary: '+18 Shards · +80 Bestiary XP' },
     getCurrent: (p) => p.tacticalStats?.boostsCast ?? 0,
   },
   {
@@ -1222,12 +1442,47 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     category: 'Combat & Crits',
     tier: 3,
     tierLabel: 'Tier III',
-    title: 'Perpetual Overdrive (500 Boosts)',
-    detail: 'Trigger Active Boosts 500 times across your GlitchBorn career.',
-    target: 500,
-    reward: { sp: 1, shards: 125, bestiaryXp: 520, summary: '+1 SP · +125 Shards · +520 Bestiary XP' },
+    title: 'Perpetual Overdrive (350 Boosts)',
+    detail: 'Trigger Active Boosts 350 times across your GlitchBorn career.',
+    target: 350,
+    reward: { sp: 1, shards: 40, bestiaryXp: 190, summary: '+1 SP · +40 Shards · +190 Bestiary XP' },
     getCurrent: (p) => p.tacticalStats?.boostsCast ?? 0,
   },
+  {
+    id: 'ach_boosts_t4',
+    category: 'Combat & Crits',
+    tier: 4,
+    tierLabel: 'Tier IV',
+    title: 'Static Conduit (1,000 Boosts)',
+    detail: 'Trigger Active Boosts 1,000 times across your GlitchBorn career.',
+    target: 1000,
+    reward: { sp: 1, shards: 75, bestiaryXp: 380, summary: '+1 SP · +75 Shards · +380 Bestiary XP' },
+    getCurrent: (p) => p.tacticalStats?.boostsCast ?? 0,
+  },
+  {
+    id: 'ach_boosts_t5',
+    category: 'Combat & Crits',
+    tier: 5,
+    tierLabel: 'Tier V',
+    title: 'Overclock Archon (2,500 Boosts)',
+    detail: 'Trigger Active Boosts 2,500 times across your GlitchBorn career.',
+    target: 2500,
+    reward: { sp: 2, shards: 130, bestiaryXp: 700, summary: '+2 SP · +130 Shards · +700 Bestiary XP' },
+    getCurrent: (p) => p.tacticalStats?.boostsCast ?? 0,
+  },
+  {
+    id: 'ach_boosts_t6',
+    category: 'Combat & Crits',
+    tier: 6,
+    tierLabel: 'Tier VI',
+    title: 'Infinite Voltage (6,000 Boosts)',
+    detail: 'Trigger Active Boosts 6,000 times across your GlitchBorn career.',
+    target: 6000,
+    reward: { sp: 2, shards: 210, bestiaryXp: 1150, summary: '+2 SP · +210 Shards · +1,150 Bestiary XP' },
+    getCurrent: (p) => p.tacticalStats?.boostsCast ?? 0,
+  },
+
+  // Rift Contracts, Encore & Arsenal Milestones
   {
     id: 'ach_contracts_t1',
     category: 'Extraction',
@@ -1236,7 +1491,7 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     title: 'Seal Breaker (Unlock Seal III)',
     detail: 'Conquer stacked Rift Contracts to unlock Seal III · Blood Tithe.',
     target: 3,
-    reward: { shards: 46, bestiaryXp: 190, summary: '+46 Shards · +190 Bestiary XP' },
+    reward: { shards: 24, bestiaryXp: 100, summary: '+24 Shards · +100 Bestiary XP' },
     getCurrent: (p) => p.unlockedContractTier ?? 1,
   },
   {
@@ -1247,7 +1502,7 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     title: 'Five-Seal Sovereign (Unlock Seal V)',
     detail: 'Master stacked Rift Contracts all the way to Seal V · Blighted Aether.',
     target: 5,
-    reward: { sp: 1, shards: 125, bestiaryXp: 540, summary: '+1 SP · +125 Shards · +540 Bestiary XP' },
+    reward: { sp: 1, shards: 65, bestiaryXp: 280, summary: '+1 SP · +65 Shards · +280 Bestiary XP' },
     getCurrent: (p) => p.unlockedContractTier ?? 1,
   },
   {
@@ -1258,7 +1513,7 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     title: 'Encore Challenger (5 Encore Clears)',
     detail: 'Complete 5 Encore Loop extractions across any archive.',
     target: 5,
-    reward: { shards: 68, bestiaryXp: 280, summary: '+68 Shards · +280 Bestiary XP' },
+    reward: { shards: 34, bestiaryXp: 140, summary: '+34 Shards · +140 Bestiary XP' },
     getCurrent: (p) => p.tacticalStats?.encoreClears ?? 0,
   },
   {
@@ -1269,19 +1524,19 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     title: 'Endless Broadcast Legend (20 Encore Clears)',
     detail: 'Complete 20 Encore Loop extractions across the Glitchverse.',
     target: 20,
-    reward: { sp: 1, shards: 185, bestiaryXp: 820, summary: '+1 SP · +185 Shards · +820 Bestiary XP' },
+    reward: { sp: 1, shards: 95, bestiaryXp: 420, summary: '+1 SP · +95 Shards · +420 Bestiary XP' },
     getCurrent: (p) => p.tacticalStats?.encoreClears ?? 0,
   },
   {
-    id: 'ach_extract_t3',
-    category: 'Extraction',
-    tier: 3,
-    tierLabel: 'Tier III',
-    title: 'Phantom Smuggler (75 Extractions)',
-    detail: 'Extract safely from 75 archive runs.',
+    id: 'ach_encore_ladder_t3',
+    category: 'Boss Feats',
+    tier: 6,
+    tierLabel: 'Tier VI',
+    title: 'Eternal Encore Regent (75 Encore Clears)',
+    detail: 'Complete 75 Encore Loop extractions across the Glitchverse.',
     target: 75,
-    reward: { shards: 120, bestiaryXp: 520, summary: '+120 Shards · +520 Bestiary XP' },
-    getCurrent: (p) => p.totalExtractedRuns,
+    reward: { sp: 2, shards: 190, bestiaryXp: 950, summary: '+2 SP · +190 Shards · +950 Bestiary XP' },
+    getCurrent: (p) => p.tacticalStats?.encoreClears ?? 0,
   },
   {
     id: 'ach_relic_arsenal',
@@ -1291,7 +1546,7 @@ export const ARCHIVE_ACHIEVEMENTS: ArchiveAchievementEntry[] = [
     title: 'Relic Curator (12 Relics Owned)',
     detail: 'Hold 12 or more combined relics across your Glitch-Satchel and Sanctuary Stash.',
     target: 12,
-    reward: { shards: 36, bestiaryXp: 150, summary: '+36 Shards · +150 Bestiary XP' },
+    reward: { shards: 18, bestiaryXp: 75, summary: '+18 Shards · +75 Bestiary XP' },
     getCurrent: (p) => p.equippedGrid.length + p.hubStash.length,
   },
 ];
@@ -1334,4 +1589,269 @@ export function countUnclaimedBestiary(profile: PlayerProfile): number {
     countUnclaimedTacticalTasks(profile) +
     countUnclaimedAchievements(profile)
   );
+}
+
+// =========================================================================
+// ROTATING / SHARD-REFRESHABLE ENDGAME BOUNTIES (3 ACTIVE CONTRACTS)
+// =========================================================================
+
+export type RotatingBountyMetricId =
+  | 'kills'
+  | 'crits'
+  | 'bosses'
+  | 'extracts'
+  | 'shrines'
+  | 'boosts'
+  | 'reforges'
+  | 'encore';
+
+export interface RotatingBountyTemplate {
+  templateId: string;
+  title: string;
+  detail: string;
+  metric: RotatingBountyMetricId;
+  targetDelta: number;
+  unitLabel: string;
+  reward: ProgressionReward;
+}
+
+export interface RotatingBountyInstance {
+  uid: string;
+  templateId: string;
+  title: string;
+  detail: string;
+  metric: RotatingBountyMetricId;
+  baseline: number;
+  targetDelta: number;
+  unitLabel: string;
+  reward: ProgressionReward;
+  claimed: boolean;
+}
+
+export const ROTATING_BOUNTY_REFRESH_COST = 20;
+const ROTATING_BOUNTIES_STORAGE_KEY = 'glitchborn_rotating_bounties_v1';
+
+export const ROTATING_BOUNTY_POOL: RotatingBountyTemplate[] = [
+  {
+    templateId: 'rot_purge_80',
+    title: 'Dead-Channel Sweep',
+    detail: 'Purge 80 Glitchverse foes across any archive broadcast.',
+    metric: 'kills',
+    targetDelta: 80,
+    unitLabel: 'Purged',
+    reward: { shards: 22, bestiaryXp: 40, summary: '+22 Shards · +40 Bestiary XP' },
+  },
+  {
+    templateId: 'rot_purge_180',
+    title: 'Static Saturation',
+    detail: 'Purge 180 Glitchverse foes across any archive broadcast.',
+    metric: 'kills',
+    targetDelta: 180,
+    unitLabel: 'Purged',
+    reward: { shards: 34, bestiaryXp: 70, summary: '+34 Shards · +70 Bestiary XP' },
+  },
+  {
+    templateId: 'rot_crits_120',
+    title: 'Scanline Precision',
+    detail: 'Land 120 Critical Hits during live transmissions.',
+    metric: 'crits',
+    targetDelta: 120,
+    unitLabel: 'Crits',
+    reward: { shards: 24, bestiaryXp: 45, summary: '+24 Shards · +45 Bestiary XP' },
+  },
+  {
+    templateId: 'rot_bosses_2',
+    title: 'Spire Decapitation',
+    detail: 'Slay 2 Mini-Bosses, Main Bosses, or Encore Bosses.',
+    metric: 'bosses',
+    targetDelta: 2,
+    unitLabel: 'Bosses',
+    reward: { shards: 32, bestiaryXp: 65, summary: '+32 Shards · +65 Bestiary XP' },
+  },
+  {
+    templateId: 'rot_extract_1',
+    title: 'Clean Signal Extraction',
+    detail: 'Bank your haul safely through any Extraction Rift.',
+    metric: 'extracts',
+    targetDelta: 1,
+    unitLabel: 'Extract',
+    reward: { shards: 24, bestiaryXp: 45, summary: '+24 Shards · +45 Bestiary XP' },
+  },
+  {
+    templateId: 'rot_shrines_2',
+    title: 'Occult Altar Overdrive',
+    detail: 'Ignite and survive 2 Cursed Risk Shrines in live runs.',
+    metric: 'shrines',
+    targetDelta: 2,
+    unitLabel: 'Shrines',
+    reward: { shards: 28, bestiaryXp: 55, summary: '+28 Shards · +55 Bestiary XP' },
+  },
+  {
+    templateId: 'rot_boosts_12',
+    title: 'Carrier Wave Surge',
+    detail: 'Trigger your equipped Active Boost 12 times in combat.',
+    metric: 'boosts',
+    targetDelta: 12,
+    unitLabel: 'Boosts',
+    reward: { shards: 20, bestiaryXp: 35, summary: '+20 Shards · +35 Bestiary XP' },
+  },
+  {
+    templateId: 'rot_reforge_2',
+    title: 'Anvil Recalibration',
+    detail: "Reforge any relic 2 times at Lager Bot's Anvil.",
+    metric: 'reforges',
+    targetDelta: 2,
+    unitLabel: 'Reforges',
+    reward: { shards: 26, bestiaryXp: 40, summary: '+26 Shards · +40 Bestiary XP' },
+  },
+  {
+    templateId: 'rot_encore_1',
+    title: 'Midnight Encore Broadcast',
+    detail: 'Complete 1 Encore Loop extraction on any archive track.',
+    metric: 'encore',
+    targetDelta: 1,
+    unitLabel: 'Encore',
+    reward: { shards: 38, bestiaryXp: 85, summary: '+38 Shards · +85 Bestiary XP' },
+  },
+];
+
+export function getRotatingBountyMetricValue(
+  profile: PlayerProfile,
+  metric: RotatingBountyMetricId,
+): number {
+  switch (metric) {
+    case 'kills':
+      return profile.totalKills ?? 0;
+    case 'crits':
+      return profile.tacticalStats?.totalCrits ?? 0;
+    case 'bosses':
+      return Math.max(totalBossKills(profile), profile.tacticalStats?.bossesSlain ?? 0);
+    case 'extracts':
+      return profile.totalExtractedRuns ?? 0;
+    case 'shrines':
+      return profile.tacticalStats?.shrinesCleared ?? 0;
+    case 'boosts':
+      return profile.tacticalStats?.boostsCast ?? 0;
+    case 'reforges':
+      return profile.totalReforges ?? 0;
+    case 'encore':
+      return (
+        (profile.tacticalStats?.encoreClears ?? 0) +
+        (profile.lexiconKills.OverclockedSovereignBoss ?? 0) +
+        (profile.lexiconKills.ShatteredHeartMonsterBoss ?? 0)
+      );
+    default:
+      return 0;
+  }
+}
+
+export function getRotatingBountyProgress(
+  profile: PlayerProfile,
+  bounty: RotatingBountyInstance,
+): { current: number; target: number; done: boolean; pct: number; label: string } {
+  const raw = getRotatingBountyMetricValue(profile, bounty.metric);
+  const delta = Math.max(0, raw - bounty.baseline);
+  const current = Math.min(bounty.targetDelta, delta);
+  const done = delta >= bounty.targetDelta;
+  const pct = Math.min(100, Math.round((current / Math.max(1, bounty.targetDelta)) * 100));
+  return {
+    current,
+    target: bounty.targetDelta,
+    done,
+    pct,
+    label: `${current}/${bounty.targetDelta} ${bounty.unitLabel}`,
+  };
+}
+
+export function rollRotatingBounties(
+  profile: PlayerProfile,
+  previousTemplateIds: string[] = [],
+): RotatingBountyInstance[] {
+  const prevSet = new Set(previousTemplateIds);
+  const preferred = ROTATING_BOUNTY_POOL.filter((t) => !prevSet.has(t.templateId));
+  const pool = preferred.length >= 3 ? [...preferred] : [...ROTATING_BOUNTY_POOL];
+  const chosen: RotatingBountyTemplate[] = [];
+  const usedMetrics = new Set<RotatingBountyMetricId>();
+
+  // Shuffle copy
+  for (let i = pool.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(Math.random() * (i + 1));
+    const tmp = pool[i];
+    pool[i] = pool[j];
+    pool[j] = tmp;
+  }
+
+  for (const tpl of pool) {
+    if (chosen.length >= 3) break;
+    if (usedMetrics.has(tpl.metric)) continue;
+    usedMetrics.add(tpl.metric);
+    chosen.push(tpl);
+  }
+  for (const tpl of ROTATING_BOUNTY_POOL) {
+    if (chosen.length >= 3) break;
+    if (!chosen.some((c) => c.templateId === tpl.templateId)) {
+      chosen.push(tpl);
+    }
+  }
+
+  const stamp = Date.now().toString(36);
+  return chosen.slice(0, 3).map((tpl, idx) => ({
+    uid: `rb_${stamp}_${idx}_${tpl.templateId}`,
+    templateId: tpl.templateId,
+    title: tpl.title,
+    detail: tpl.detail,
+    metric: tpl.metric,
+    baseline: getRotatingBountyMetricValue(profile, tpl.metric),
+    targetDelta: tpl.targetDelta,
+    unitLabel: tpl.unitLabel,
+    reward: tpl.reward,
+    claimed: false,
+  }));
+}
+
+export function saveRotatingBounties(bounties: RotatingBountyInstance[]): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(ROTATING_BOUNTIES_STORAGE_KEY, JSON.stringify(bounties));
+  } catch {
+    // Ignore storage quota / private-mode errors
+  }
+}
+
+export function loadRotatingBounties(profile: PlayerProfile): RotatingBountyInstance[] {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const raw = window.localStorage.getItem(ROTATING_BOUNTIES_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (
+          Array.isArray(parsed) &&
+          parsed.length === 3 &&
+          parsed.every(
+            (b) =>
+              b &&
+              typeof b.uid === 'string' &&
+              typeof b.templateId === 'string' &&
+              typeof b.baseline === 'number' &&
+              typeof b.targetDelta === 'number' &&
+              b.reward,
+          )
+        ) {
+          return parsed as RotatingBountyInstance[];
+        }
+      }
+    }
+  } catch {
+    // Fall through to fresh roll
+  }
+  const fresh = rollRotatingBounties(profile);
+  saveRotatingBounties(fresh);
+  return fresh;
+}
+
+export function countUnclaimedRotatingBounties(
+  profile: PlayerProfile,
+  bounties: RotatingBountyInstance[],
+): number {
+  return bounties.filter((b) => !b.claimed && getRotatingBountyProgress(profile, b).done).length;
 }

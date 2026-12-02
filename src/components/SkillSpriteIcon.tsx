@@ -1,10 +1,12 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { CoreSkillId } from '../data/types';
 import plateAUrl from '../assets/images/cg_skills_plate_a_1796230592417.jpg';
 import plateBUrl from '../assets/images/cg_skills_plate_b_1796230593871.jpg';
 import plateCUrl from '../assets/images/cg_skills_plate_c_1796230595031.jpg';
 
-export const SKILL_MEDALLION_PLATE_URLS: string[] = [plateAUrl, plateBUrl, plateCUrl];
+export const SKILL_MEDALLION_PLATE_URLS: string[] = [plateAUrl, plateBUrl, plateCUrl].filter(
+  (url): url is string => typeof url === 'string' && url.length > 0,
+);
 
 export type SkillSpriteKey = CoreSkillId | 'Vitals' | 'Offense' | 'Extraction';
 
@@ -137,7 +139,7 @@ const QUADRANT_POS: Record<0 | 1 | 2 | 3, string> = {
 };
 
 interface SkillSpriteIconProps {
-  spriteKey: SkillSpriteKey;
+  spriteKey?: SkillSpriteKey | string;
   size?: number;
   ringColor?: string;
   active?: boolean;
@@ -153,39 +155,75 @@ export const SkillSpriteIcon: React.FC<SkillSpriteIconProps> = ({
   dimmed = false,
   className = '',
 }) => {
-  const spec = SKILL_VISUALS[spriteKey] ?? SKILL_VISUALS.Offense;
-  const stroke = ringColor ?? spec.color;
+  const spec =
+    (spriteKey && SKILL_VISUALS[spriteKey as SkillSpriteKey]) || SKILL_VISUALS.Offense;
+  const safeSize = Number.isFinite(size) && size > 0 ? Math.round(size) : 40;
+  const stroke = ringColor ?? spec.color ?? '#A855F7';
+  const quadPos = QUADRANT_POS[spec.quadrant] ?? QUADRANT_POS[0];
+  const plateUrl = typeof spec.plateUrl === 'string' && spec.plateUrl.length > 0 ? spec.plateUrl : '';
+
+  const [imgFailed, setImgFailed] = useState(!plateUrl);
+
+  useEffect(() => {
+    setImgFailed(!plateUrl);
+  }, [plateUrl]);
+
+  const fallbackGlyph = (spec.shortLabel || spec.label || 'ST').slice(0, 2).toUpperCase();
 
   return (
     <span
       className={`relative inline-flex items-center justify-center rounded-full shrink-0 overflow-hidden select-none ${className}`}
       style={{
-        width: size,
-        height: size,
+        width: safeSize,
+        height: safeSize,
         boxShadow: active
-          ? `0 0 ${Math.round(size * 0.38)}px ${stroke}48, inset 0 0 ${Math.round(size * 0.28)}px rgba(6,5,12,0.78)`
+          ? `0 0 ${Math.round(safeSize * 0.38)}px ${stroke}48, inset 0 0 ${Math.round(safeSize * 0.28)}px rgba(6,5,12,0.78)`
           : 'inset 0 0 10px rgba(0,0,0,0.82)',
         backgroundColor: '#0A0812',
         opacity: dimmed ? 0.52 : 1,
       }}
       title={spec.label}
     >
-      <span
-        className="absolute inset-0 rounded-full"
-        style={{
-          backgroundImage: `url(${spec.plateUrl})`,
-          backgroundSize: '212% 212%',
-          backgroundPosition: QUADRANT_POS[spec.quadrant],
-          backgroundRepeat: 'no-repeat',
-          filter: dimmed ? 'saturate(0.35) brightness(0.75)' : 'contrast(1.04) saturate(1.06)',
-        }}
-      />
+      {plateUrl && !imgFailed ? (
+        <>
+          <img
+            src={plateUrl}
+            alt=""
+            aria-hidden="true"
+            decoding="async"
+            onError={() => setImgFailed(true)}
+            className="pointer-events-none absolute h-px w-px opacity-0"
+          />
+          <span
+            className="absolute inset-0 rounded-full"
+            style={{
+              backgroundImage: `url(${plateUrl})`,
+              backgroundSize: '212% 212%',
+              backgroundPosition: quadPos,
+              backgroundRepeat: 'no-repeat',
+              filter: dimmed ? 'saturate(0.35) brightness(0.75)' : 'contrast(1.04) saturate(1.06)',
+            }}
+          />
+        </>
+      ) : (
+        <span
+          className="absolute inset-0 flex items-center justify-center rounded-full font-display font-extrabold tracking-tight"
+          style={{
+            background: `radial-gradient(circle at 38% 32%, ${stroke}52 0%, rgba(16, 12, 28, 0.94) 72%, #07050E 100%)`,
+            color: '#FAF5FF',
+            fontSize: Math.max(9, Math.round(safeSize * 0.32)),
+            textShadow: `0 0 8px ${stroke}`,
+          }}
+        >
+          {fallbackGlyph}
+        </span>
+      )}
       <span
         className="pointer-events-none absolute inset-0 rounded-full"
         style={{
           boxShadow: active
-            ? `inset 0 0 ${Math.max(5, Math.round(size * 0.2))}px rgba(6,5,12,0.88), inset 0 0 ${Math.max(3, Math.round(size * 0.1))}px ${stroke}38`
-            : `inset 0 0 ${Math.max(5, Math.round(size * 0.2))}px rgba(6,5,12,0.9)`,
+            ? `inset 0 0 ${Math.max(5, Math.round(safeSize * 0.2))}px rgba(6,5,12,0.88), inset 0 0 ${Math.max(3, Math.round(safeSize * 0.1))}px ${stroke}38`
+            : `inset 0 0 ${Math.max(5, Math.round(safeSize * 0.2))}px rgba(6,5,12,0.9)`,
         }}
       />
     </span>

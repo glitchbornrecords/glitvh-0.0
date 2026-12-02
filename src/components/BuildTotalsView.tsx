@@ -401,11 +401,11 @@ export const BuildTotalsView: React.FC<BuildTotalsViewProps> = ({
       {(totals.activeCombos.length > 0 || mythicStatuses.length > 0) && (
         <div className="stone-card p-2.5 text-[11px]">
           <div className="mb-1.5 font-display text-xs font-bold text-[#FF4D94]">
-            Satchel Combos & Mythic Powers
+            Cross-Skill Combos & Mythic Powers
           </div>
           {totals.activeCombos.map((c) => (
             <div key={c} className="mb-1 flex items-center justify-between gap-2 font-semibold text-[#C084FC]">
-              <span>Satchel Adjacency Bonus: {c}</span>
+              <span>Cross-Skill Combo: {c}</span>
               <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-extrabold text-[#4ADE80]">
                 <Check className="h-3 w-3 shrink-0" />
                 Active Now
@@ -506,7 +506,7 @@ export const BuildTotalsView: React.FC<BuildTotalsViewProps> = ({
           1. Core Skills & Upgrades
         </div>
         <p className="mt-1.5 text-xs leading-relaxed text-[#D6CEEA]">
-          Your hero attacks automatically with your drafted Core Skills. You start every run with 1 starter skill and can learn up to <strong className="text-white">4 skills per run</strong> at milestone levels (Lv 3, 5, 7, 9). Level-up upgrades only ever roll for skills you already own in that run.
+          Your hero attacks automatically with your drafted Core Skills. You start every run with 1 starter skill and can learn up to <strong className="text-white">5 skills per run</strong> at milestone levels (Lv 3, 5, 7, 9). Level-up upgrades only ever roll for skills you already own in that run.
         </p>
       </div>
       <div className="stone-card p-3.5">

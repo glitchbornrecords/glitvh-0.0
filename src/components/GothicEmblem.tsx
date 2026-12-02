@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { GothicUnitKey, useGothicUnitThumb } from '../engine/GothicUnitSprites';
 
 export type PaintedEmblemKind =
@@ -90,8 +90,12 @@ export const GothicEmblem: React.FC<GothicEmblemProps> = ({
     );
   }
 
-  // Bespoke gothic SVG sigils for secondary utility medallions (zero generic boxy strokes)
-  const strokeMain = active ? '#FAF5FF' : '#DDD6F3';
+  // Ornate double-inked gothic filigree crests matching the painted cartoon-gothic emblems
+  const uid = useId().replace(/:/g, '');
+  const bronzeLight = active ? '#FDE68A' : '#DFC092';
+  const bronzeMid = active ? '#D99B4E' : '#A98153';
+  const bronzeDark = '#4A3422';
+  const ink = '#090612';
   const accent =
     kind === 'bounty'
       ? '#F59E0B'
@@ -99,101 +103,224 @@ export const GothicEmblem: React.FC<GothicEmblemProps> = ({
         ? '#4ADE80'
         : kind === 'crew'
           ? '#C084FC'
-          : '#E9D5FF';
+          : kind === 'pause'
+            ? '#D8B4FE'
+            : '#E9D5FF';
 
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 32 32"
+      viewBox="0 0 36 36"
       fill="none"
       aria-hidden="true"
       className={`shrink-0 ${className}`}
       style={{
-        filter: 'drop-shadow(0 2px 3px rgba(0, 0, 0, 0.85))',
+        filter: active
+          ? 'drop-shadow(0 2px 4px rgba(0, 0, 0, 0.94)) brightness(1.06)'
+          : 'drop-shadow(0 2px 3px rgba(0, 0, 0, 0.86))',
       }}
     >
+      <defs>
+        <linearGradient id={`${uid}-metal`} x1="4" y1="3" x2="32" y2="33" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor={bronzeLight} />
+          <stop offset="48%" stopColor={bronzeMid} />
+          <stop offset="100%" stopColor={bronzeDark} />
+        </linearGradient>
+        <radialGradient id={`${uid}-obsidian`} cx="45%" cy="35%" r="65%">
+          <stop offset="0%" stopColor="#2A2044" />
+          <stop offset="65%" stopColor="#140E24" />
+          <stop offset="100%" stopColor="#090612" />
+        </radialGradient>
+        <linearGradient id={`${uid}-parchment`} x1="9" y1="5" x2="26" y2="30" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#4A3728" />
+          <stop offset="55%" stopColor="#2E2019" />
+          <stop offset="100%" stopColor="#1B120F" />
+        </linearGradient>
+        <radialGradient id={`${uid}-gem`} cx="38%" cy="32%" r="68%">
+          <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.92" />
+          <stop offset="32%" stopColor={accent} />
+          <stop offset="100%" stopColor="#1E1030" />
+        </radialGradient>
+      </defs>
+
       {kind === 'bounty' && (
         <g>
-          {/* Gothic Wax-Sealed Parchment Scroll */}
+          {/* Double-inked gothic shield-crest backing */}
           <path
-            d="M8 6.5C8 5.1 9.1 4 10.5 4H23.5C24.9 4 26 5.1 26 6.5V9H23V24.5C23 26.4 21.4 28 19.5 28H8.5C6.6 28 5 26.4 5 24.5V22H8V6.5Z"
-            fill="rgba(36, 26, 20, 0.9)"
-            stroke={accent}
-            strokeWidth="1.5"
+            d="M18 2.2L29.5 6.8V19.2C29.5 26 24.4 30.8 18 33.6C11.6 30.8 6.5 26 6.5 19.2V6.8L18 2.2Z"
+            fill={`url(#${uid}-obsidian)`}
+            stroke={ink}
+            strokeWidth="2.8"
             strokeLinejoin="round"
           />
-          <path d="M11.5 10H19.5M11.5 14H18M11.5 18H16" stroke={strokeMain} strokeWidth="1.4" strokeLinecap="round" />
-          {/* Crimson-Gold Wax Seal */}
-          <circle cx="20.5" cy="21" r="3.6" fill="#991B1B" stroke="#FBBF24" strokeWidth="1.2" />
-          <path d="M19.5 24.5L18.2 28.5L20.5 27.2L22.8 28.5L21.5 24.5" fill="#DC2626" />
+          <path
+            d="M18 3.6L28.2 7.7V19C28.2 25.1 23.6 29.4 18 32C12.4 29.4 7.8 25.1 7.8 19V7.7L18 3.6Z"
+            stroke={`url(#${uid}-metal)`}
+            strokeWidth="1.35"
+            strokeLinejoin="round"
+          />
+          {/* Scrolled Parchment Contract with Top & Bottom Rollers */}
+          <path
+            d="M11 8.5C11 7.4 11.9 6.5 13 6.5H24.2C25.3 6.5 26.2 7.4 26.2 8.5V10.5H23.8V24.6C23.8 26.2 22.5 27.5 20.9 27.5H11.4C9.8 27.5 8.5 26.2 8.5 24.6V22.5H11V8.5Z"
+            fill={`url(#${uid}-parchment)`}
+            stroke={ink}
+            strokeWidth="2.1"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M11 8.5C11 7.4 11.9 6.5 13 6.5H24.2C25.3 6.5 26.2 7.4 26.2 8.5V10.5H23.8V24.6C23.8 26.2 22.5 27.5 20.9 27.5H11.4C9.8 27.5 8.5 26.2 8.5 24.6V22.5H11V8.5Z"
+            stroke={bronzeLight}
+            strokeWidth="1.05"
+            strokeLinejoin="round"
+          />
+          {/* Inked Bounty Script Lines */}
+          <path
+            d="M13.6 12H21.2M13.6 15.6H20.2M13.6 19.2H18.2"
+            stroke="#FDE68A"
+            strokeWidth="1.35"
+            strokeLinecap="round"
+            opacity="0.88"
+          />
+          {/* Crimson-Gold Wax Seal & Forked Ribbons */}
+          <path d="M21 25.2L19.4 30.8L22.2 29.1L25 30.8L23.4 25.2" fill="#DC2626" stroke={ink} strokeWidth="1" strokeLinejoin="round" />
+          <circle cx="22.2" cy="22.8" r="4.1" fill="#991B1B" stroke={ink} strokeWidth="1.9" />
+          <circle cx="22.2" cy="22.8" r="3.4" stroke="#FBBF24" strokeWidth="1.15" />
+          <path d="M22.2 20.8L23 22.8L22.2 24.8L21.4 22.8Z" fill="#FEF08A" />
         </g>
       )}
 
       {kind === 'crew' && (
         <g>
-          {/* Gothic Runic Lantern / Speech Sigil */}
+          {/* Double-inked Gothic Heraldic Lantern / Speech Crest */}
           <path
-            d="M16 4L26 9.5V18.5L16 24L11 27.5L12 22.3L6 18.5V9.5L16 4Z"
-            fill="rgba(26, 18, 44, 0.92)"
-            stroke={accent}
-            strokeWidth="1.5"
+            d="M18 2.4L21.2 6.2L29.6 10.6V21L21.4 25.6L14.2 31.8L15.4 25.2L6.4 21V10.6L14.8 6.2L18 2.4Z"
+            fill={`url(#${uid}-obsidian)`}
+            stroke={ink}
+            strokeWidth="2.8"
             strokeLinejoin="round"
           />
           <path
-            d="M16 9.2L18.2 13.5L22.5 14.2L18.8 16.6L16 20.5L13.2 16.6L9.5 14.2L13.8 13.5L16 9.2Z"
-            fill={accent}
-            opacity="0.9"
+            d="M18 4L20.7 7.1L28.2 11.2V20.2L20.6 24.4L15.4 29L16.3 24.1L7.8 20.2V11.2L15.3 7.1L18 4Z"
+            stroke={`url(#${uid}-metal)`}
+            strokeWidth="1.35"
+            strokeLinejoin="round"
           />
+          {/* Inner Filigree Arch */}
+          <path
+            d="M11 12.6L18 9L25 12.6V19.2L18 22.8L11 19.2V12.6Z"
+            fill="#1D1234"
+            stroke={accent}
+            strokeWidth="1.05"
+            strokeOpacity="0.65"
+          />
+          {/* Radiant Amethyst Soul-Star Sigil */}
+          <path
+            d="M18 10.4L20 14.4L24.2 15.8L20 17.4L18 21.6L16 17.4L11.8 15.8L16 14.4L18 10.4Z"
+            fill={`url(#${uid}-gem)`}
+            stroke={ink}
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+          <circle cx="18" cy="15.8" r="1.5" fill="#FAF5FF" />
         </g>
       )}
 
       {kind === 'options' && (
         <g>
-          {/* Gothic Astrolabe Calibration Wheel */}
-          <circle cx="16" cy="16" r="8.5" fill="rgba(20, 16, 34, 0.9)" stroke={strokeMain} strokeWidth="1.5" />
-          <circle cx="16" cy="16" r="3.2" fill={accent} />
+          {/* Sculpted 8-Spire Gothic Astrolabe Gear Crest */}
           <path
-            d="M16 3.5V7.5M16 24.5V28.5M3.5 16H7.5M24.5 16H28.5M7.2 7.2L10 10M22 22L24.8 24.8M24.8 7.2L22 10M10 22L7.2 24.8"
-            stroke={accent}
-            strokeWidth="1.7"
+            d="M18 2.5L20.3 6.8L25 4.8L25.4 9.5L30.2 10.2L28.2 14.8L32.8 18L28.2 21.2L30.2 25.8L25.4 26.5L25 31.2L20.3 29.2L18 33.5L15.7 29.2L11 31.2L10.6 26.5L5.8 25.8L7.8 21.2L3.2 18L7.8 14.8L5.8 10.2L10.6 9.5L11 4.8L15.7 6.8L18 2.5Z"
+            fill={`url(#${uid}-metal)`}
+            stroke={ink}
+            strokeWidth="2.4"
+            strokeLinejoin="round"
+          />
+          {/* Recessed Obsidian Calibration Dial */}
+          <circle cx="18" cy="18" r="9.4" fill={`url(#${uid}-obsidian)`} stroke={ink} strokeWidth="2.1" />
+          <circle cx="18" cy="18" r="7.8" stroke={bronzeLight} strokeWidth="1.05" strokeDasharray="3.2 2.2" opacity="0.82" />
+          {/* Cardinal Filigree Crosshairs */}
+          <path
+            d="M18 10.5V13.4M18 22.6V25.5M10.5 18H13.4M22.6 18H25.5"
+            stroke={bronzeLight}
+            strokeWidth="1.2"
             strokeLinecap="round"
           />
+          {/* Luminous Jewel Hub */}
+          <circle cx="18" cy="18" r="4.1" fill={`url(#${uid}-gem)`} stroke={ink} strokeWidth="1.5" />
+          <circle cx="17" cy="16.9" r="1.2" fill="#FFFFFF" opacity="0.9" />
         </g>
       )}
 
       {kind === 'pause' && (
         <g>
-          {/* Twin Obsidian Gothic Pillars */}
+          {/* Pointed Gothic Filigree Arch Medallion */}
           <path
-            d="M10 7L12 5L14 7V25L12 27L10 25V7Z"
-            fill="rgba(233, 213, 255, 0.92)"
-            stroke="#A855F7"
-            strokeWidth="1.1"
+            d="M18 2.5L30.5 9.5V26.5L18 33.5L5.5 26.5V9.5L18 2.5Z"
+            fill={`url(#${uid}-obsidian)`}
+            stroke={ink}
+            strokeWidth="2.8"
+            strokeLinejoin="round"
           />
           <path
-            d="M18 7L20 5L22 7V25L20 27L18 25V7Z"
-            fill="rgba(233, 213, 255, 0.92)"
-            stroke="#A855F7"
-            strokeWidth="1.1"
+            d="M18 4.2L29 10.4V25.6L18 31.8L7 25.6V10.4L18 4.2Z"
+            stroke={`url(#${uid}-metal)`}
+            strokeWidth="1.35"
+            strokeLinejoin="round"
           />
+          {/* Twin Sculpted Gothic Obelisk Pillars */}
+          <path
+            d="M11.2 10.8L13.8 7.8L16.4 10.8V25.2L13.8 28.2L11.2 25.2V10.8Z"
+            fill={`url(#${uid}-gem)`}
+            stroke={ink}
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+          />
+          <path d="M13.8 10.4V25.6" stroke="#FAF5FF" strokeWidth="1.15" strokeLinecap="round" opacity="0.85" />
+          <path
+            d="M19.6 10.8L22.2 7.8L24.8 10.8V25.2L22.2 28.2L19.6 25.2V10.8Z"
+            fill={`url(#${uid}-gem)`}
+            stroke={ink}
+            strokeWidth="1.8"
+            strokeLinejoin="round"
+          />
+          <path d="M22.2 10.4V25.6" stroke="#FAF5FF" strokeWidth="1.15" strokeLinecap="round" opacity="0.85" />
         </g>
       )}
 
       {kind === 'effects' && (
         <g>
-          {/* Arcane Rune Diamond & Spire */}
+          {/* Faceted Gothic Reliquary Diamond Crest with Filigree Spurs */}
           <path
-            d="M16 3.5L25.5 16L16 28.5L6.5 16L16 3.5Z"
-            fill="rgba(16, 30, 26, 0.92)"
-            stroke={accent}
-            strokeWidth="1.5"
+            d="M18 2L22.5 9.2L32 18L22.5 26.8L18 34L13.5 26.8L4 18L13.5 9.2L18 2Z"
+            fill={`url(#${uid}-obsidian)`}
+            stroke={ink}
+            strokeWidth="2.8"
             strokeLinejoin="round"
           />
           <path
-            d="M17.2 9L11.5 17H16L14.8 23L20.5 15H16L17.2 9Z"
-            fill={accent}
+            d="M18 4.2L21.8 10.2L29.8 18L21.8 25.8L18 31.8L14.2 25.8L6.2 18L14.2 10.2L18 4.2Z"
+            stroke={`url(#${uid}-metal)`}
+            strokeWidth="1.35"
+            strokeLinejoin="round"
           />
+          {/* Inner Emerald Reliquary Facet */}
+          <path
+            d="M18 7.4L26.2 18L18 28.6L9.8 18L18 7.4Z"
+            fill="#0D2620"
+            stroke={accent}
+            strokeWidth="1.1"
+            strokeOpacity="0.72"
+          />
+          {/* Double-Inked Alchemical Surge Sigil */}
+          <path
+            d="M19.6 9.8L12.6 18.6H17.6L16.2 26.2L23.4 17.2H18.4L19.6 9.8Z"
+            fill={`url(#${uid}-gem)`}
+            stroke={ink}
+            strokeWidth="1.35"
+            strokeLinejoin="round"
+          />
+          <path d="M18.8 12.2L15.2 17.2H18.2" stroke="#ECFDF5" strokeWidth="1" strokeLinecap="round" opacity="0.9" />
         </g>
       )}
     </svg>

@@ -148,6 +148,65 @@ export const TRACK_CATALOG: TrackLevelDef[] = [
       'Song survived, satchel secured. Ready for higher Risk Contracts or Encore Loop 2.',
       'Clean clifftop extraction. At last, a pressing that did not disgrace the flagstones.',
     ],
+    earlyExtractVerdicts: [
+      {
+        header: 'A STRATEGICALLY COWARDLY INTERMISSION',
+        quip: 'Slipping out at the midpoint before the Sovereign even took the stage? How delightfully prudent—one would never accuse you of possessing ambition.',
+        tier: 'early',
+      },
+      {
+        header: 'SURVIVAL BY CLERICAL OVERSIGHT',
+        quip: 'You bolted through the halfway archway clutching pocket lint like a victorious conqueror. Rest assured, the courtyard scarcely noticed your departure.',
+        tier: 'early',
+      },
+      {
+        header: 'EXCUSED BEFORE THE FINAL ACT',
+        quip: 'How quaint to declare a triumph halfway through the overture. Do run along and polish your trinkets while the real patrons await the climax.',
+        tier: 'early',
+      },
+      {
+        header: 'TACTICAL RETREAT, ALLEGEDLY',
+        quip: 'I suppose fleeing with a pulse is technically preferable to staining the flagstones, though it does rather lower the tone of the archive.',
+        tier: 'early',
+      },
+      {
+        header: 'HALF A PERFORMANCE, DOUBLE THE SELF-IMPORTANCE',
+        quip: 'You survived by sheer geographical accident and an admirable sprint toward the exit. Scarcely the stuff of legend, darling.',
+        tier: 'early',
+      },
+    ],
+    firstBossExtractVerdict: {
+      header: 'GOOD GOD—YOU ACTUALLY PULLED IT OFF?!',
+      quip: 'Forgive the uncharacteristic lapse in composure, but—good heavens, you actually dethroned the Feed King and walked out intact? I had already drafted three scathing obituaries and poured the condolence brandy. Utterly preposterous. I genuinely did not think you had it in you.',
+      tier: 'first_boss',
+    },
+    postBossExtractVerdicts: [
+      {
+        header: 'BEGRUDGINGLY PRESENTABLE',
+        quip: 'Another Sovereign felled and the satchel delivered intact. I loathe admitting it, yet your footwork is beginning to resemble actual craft.',
+        tier: 'post_boss',
+      },
+      {
+        header: 'A CREDIT TO THE ARCHIVE',
+        quip: 'Clean lines, composed timing, and scarcely a drop spilled on the northern flagstones. One might almost call that distinguished.',
+        tier: 'post_boss',
+      },
+      {
+        header: 'RELUCTANT APPLAUSE FROM THE GALLERY',
+        quip: 'The committee reviewed the clifftop ledger and—after an agonizing silence—conceded that you appear to know what you are doing.',
+        tier: 'post_boss',
+      },
+      {
+        header: 'MOST UNUSUALLY COMPETENT',
+        quip: 'I had prepared a mildly patronizing critique for the final refrain, only to find nothing worth correcting. Dreadfully inconsiderate of you.',
+        tier: 'post_boss',
+      },
+      {
+        header: 'ALMOST WORTHY OF THE PLINTH',
+        quip: 'Do not let it go to your head, but that extraction had genuine poise. The courtyard has hosted far worse virtuosos.',
+        tier: 'post_boss',
+      },
+    ],
     ambientTint: '#12111D',
     crystalPrimary: '#C084FC',
     crystalSecondary: '#38BDF8',
@@ -298,6 +357,65 @@ export const TRACK_CATALOG: TrackLevelDef[] = [
       'Archive 02 Discharged: You walked out through the double EXIT doors intact. Statistically improbable.',
       'Vitals steady and relics bagged. The midnight pager finally fell silent.',
       'Clean ER extraction. Even the Chief Surgeon had to close your chart early.',
+    ],
+    earlyExtractVerdicts: [
+      {
+        header: 'DISCHARGED AGAINST MEDICAL BRAVERY',
+        quip: 'Scurrying out the halfway fire exit before the Chief Surgeon even scrubbed in? Clinically prudent, aesthetically embarrassing.',
+        tier: 'early',
+      },
+      {
+        header: 'PROGNOSIS: CHRONIC CAUTION',
+        quip: 'You signed yourself out mid-shift clutching a handful of salvage and called it a triumph. The waiting room has seen bolder outpatients.',
+        tier: 'early',
+      },
+      {
+        header: 'STATISTICALLY ACCIDENTAL SURVIVAL',
+        quip: 'Vitals intact solely because you vacated the ward before the real pathology arrived. One hesitates to applaud an early escape.',
+        tier: 'early',
+      },
+      {
+        header: 'EARLY CHECKOUT APPROVED',
+        quip: 'Do mind the storm on your way out; clearly the second half of the shift exceeded your rather delicate constitution.',
+        tier: 'early',
+      },
+      {
+        header: 'A PEDESTRIAN MID-SHIFT EVACUATION',
+        quip: 'Not a single stitch dropped, mostly because you refused to remain in the room long enough to require sutures. How terribly safe.',
+        tier: 'early',
+      },
+    ],
+    firstBossExtractVerdict: {
+      header: 'WAIT—YOU ACTUALLY DISCHARGED THE REAPER?!',
+      quip: 'Pardon me while I retrieve my monocle from the linoleum—you genuinely flatlined the Waiting Room Reaper and strode out through the EXIT doors?! Every single actuarial table predicted your immediate demise. Frankly, I am stunned you were actually capable of that.',
+      tier: 'first_boss',
+    },
+    postBossExtractVerdicts: [
+      {
+        header: 'CLINICALLY IMPRESSIVE, REGRETTABLY',
+        quip: 'Pulse steady, Chief Surgeon silenced, and relics sealed without a smudge on the checkered tile. I am almost forced to respect your bedside manner.',
+        tier: 'post_boss',
+      },
+      {
+        header: 'DISCHARGED WITH RELUCTANT HONORS',
+        quip: 'The grand rounds reviewed your chart and found—much to everyone’s irritation—that your execution was rather admirable.',
+        tier: 'post_boss',
+      },
+      {
+        header: 'AN UNEXPECTEDLY DISTINGUISHED SHIFT',
+        quip: 'You weathered the midnight storm and closed the Reaper’s ledger with clinical grace. One might almost consider you attending material.',
+        tier: 'post_boss',
+      },
+      {
+        header: 'VITALS: ANNOYINGLY EXEMPLARY',
+        quip: 'I scarcely know what to write in the margins when a specimen refuses to panic under flickering fluorescent light. Well played, I suppose.',
+        tier: 'post_boss',
+      },
+      {
+        header: 'CLEAN EXIT, QUIET PAGER',
+        quip: 'Even the attending staff paused to watch you walk out intact. Do not expect warm praise, yet you have undeniably earned a nod.',
+        tier: 'post_boss',
+      },
     ],
     ambientTint: '#0D1821',
     crystalPrimary: '#4ADE80',

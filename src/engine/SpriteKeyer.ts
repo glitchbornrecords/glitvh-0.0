@@ -130,8 +130,8 @@ function keyCanvasWhiteExterior(
     }
   }
 
-  // First pass: zero alpha on background pixels & identify 1px anti-aliased fringe pixels
-  const fringe = new Uint8Array(total);
+  // First pass: zero alpha on background pixels & identify 1-2px anti-aliased fringe pixels
+  const fringeDist = new Uint8Array(total); // 1 = direct neighbor of bg, 2 = 2nd ring from bg
   for (let i = 0; i < total; i += 1) {
     if (isBg[i]) {
       px[i * 4 + 3] = 0;
@@ -144,14 +144,29 @@ function keyCanvasWhiteExterior(
         (y > 0 && isBg[i - cw]) ||
         (y + 1 < ch && isBg[i + cw]);
       if (touchesBg) {
-        fringe[i] = 1;
+        fringeDist[i] = 1;
       }
     }
   }
 
-  // Defringe 1px border pixels blended with white so comic ink outlines sit razor-sharp on dark crypts
   for (let i = 0; i < total; i += 1) {
-    if (!fringe[i]) continue;
+    if (isBg[i] || fringeDist[i] !== 0) continue;
+    const x = i % cw;
+    const y = (i - x) / cw;
+    const touchesRing1 =
+      (x > 0 && fringeDist[i - 1] === 1) ||
+      (x + 1 < cw && fringeDist[i + 1] === 1) ||
+      (y > 0 && fringeDist[i - cw] === 1) ||
+      (y + 1 < ch && fringeDist[i + cw] === 1);
+    if (touchesRing1) {
+      fringeDist[i] = 2;
+    }
+  }
+
+  // Defringe 1-2px border pixels blended with white so comic ink outlines sit razor-sharp on dark crypts
+  for (let i = 0; i < total; i += 1) {
+    const dist = fringeDist[i];
+    if (dist === 0) continue;
     const o = i * 4;
     const r = px[o];
     const g = px[o + 1];
@@ -161,17 +176,37 @@ function keyCanvasWhiteExterior(
     const sat = maxC - minC;
     const lum = (r + g + b) / 3;
 
-    if (sat <= 34 && lum >= 92) {
-      // Bright neutral edge pixel: this is black comic ink anti-aliased against #FFFFFF.
-      // Recover true ink opacity and replace whitened RGB with clean dark comic ink.
-      const inkAlpha = Math.max(0.08, Math.min(1, (242 - lum) / 150));
-      px[o] = 14;
-      px[o + 1] = 11;
-      px[o + 2] = 20;
-      px[o + 3] = Math.round(px[o + 3] * inkAlpha);
-    } else if (lum >= 215 && sat <= 46) {
-      const edgeAlpha = Math.max(0.15, Math.min(1, (248 - lum) / 42));
-      px[o + 3] = Math.round(px[o + 3] * edgeAlpha);
+    if (dist === 1) {
+      if (sat <= 38 && lum >= 86) {
+        // Bright neutral edge pixel: black comic ink anti-aliased against #FFFFFF.
+        // Recover true ink opacity and replace whitened RGB with clean dark comic ink.
+        const inkAlpha = Math.max(0.06, Math.min(1, (240 - lum) / 154));
+        px[o] = 14;
+        px[o + 1] = 11;
+        px[o + 2] = 20;
+        px[o + 3] = Math.round(px[o + 3] * inkAlpha);
+      } else if (lum >= 204 && sat <= 54) {
+        const edgeAlpha = Math.max(0.12, Math.min(1, (246 - lum) / 48));
+        px[o + 3] = Math.round(px[o + 3] * edgeAlpha);
+      } else if (lum >= 175 && sat > 38) {
+        // Colored pixel with slight white-matte bleed: gently pull luminance down to strip pale halo
+        const pull = Math.min(0.24, (lum - 175) / 320);
+        px[o] = Math.max(0, Math.round(r * (1 - pull)));
+        px[o + 1] = Math.max(0, Math.round(g * (1 - pull)));
+        px[o + 2] = Math.max(0, Math.round(b * (1 - pull)));
+      }
+    } else if (dist === 2) {
+      // 2nd-pixel JPEG ringing / residual white halo cleanup
+      if (sat <= 30 && lum >= 158) {
+        const mix = Math.min(0.85, (lum - 150) / 96);
+        px[o] = Math.round(r * (1 - mix) + 14 * mix);
+        px[o + 1] = Math.round(g * (1 - mix) + 11 * mix);
+        px[o + 2] = Math.round(b * (1 - mix) + 20 * mix);
+        if (lum >= 218) {
+          const edgeAlpha = Math.max(0.35, Math.min(1, (250 - lum) / 36));
+          px[o + 3] = Math.round(px[o + 3] * edgeAlpha);
+        }
+      }
     }
   }
 
@@ -282,6 +317,7 @@ function keyCanvasExterior(
     if (y + 1 < ch) enqueue(x, y + 1);
   }
 
+  const fringeDist = new Uint8Array(total);
   for (let i = 0; i < total; i += 1) {
     if (isBg[i]) {
       px[i * 4 + 3] = 0;
@@ -294,20 +330,70 @@ function keyCanvasExterior(
         (y > 0 && isBg[i - cw]) ||
         (y + 1 < ch && isBg[i + cw]);
       if (touchesBg) {
-        const o = i * 4;
-        const mx = Math.max(px[o], px[o + 1], px[o + 2]);
-        const mn = Math.min(px[o], px[o + 1], px[o + 2]);
-        const edgeCeiling = threshold + 18;
-        if (mx < edgeCeiling && mx - mn < 18) {
-          const t = Math.max(0.18, (mx - threshold) / Math.max(12, edgeCeiling - threshold));
-          px[o + 3] = Math.round(px[o + 3] * t);
-        }
+        fringeDist[i] = 1;
+      }
+    }
+  }
+
+  for (let i = 0; i < total; i += 1) {
+    if (isBg[i] || fringeDist[i] !== 0) continue;
+    const x = i % cw;
+    const y = (i - x) / cw;
+    const touchesRing1 =
+      (x > 0 && fringeDist[i - 1] === 1) ||
+      (x + 1 < cw && fringeDist[i + 1] === 1) ||
+      (y > 0 && fringeDist[i - cw] === 1) ||
+      (y + 1 < ch && fringeDist[i + cw] === 1);
+    if (touchesRing1) {
+      fringeDist[i] = 2;
+    }
+  }
+
+  // 1-2px dark-halo defringe for black-matte sprites
+  for (let i = 0; i < total; i += 1) {
+    const dist = fringeDist[i];
+    if (dist === 0) continue;
+    const o = i * 4;
+    const mx = Math.max(px[o], px[o + 1], px[o + 2]);
+    const mn = Math.min(px[o], px[o + 1], px[o + 2]);
+    const sat = mx - mn;
+    if (dist === 1) {
+      const edgeCeiling = threshold + 22;
+      if (mx < edgeCeiling && sat < 20) {
+        const t = Math.max(0.14, (mx - threshold) / Math.max(12, edgeCeiling - threshold));
+        px[o + 3] = Math.round(px[o + 3] * t);
+      }
+    } else if (dist === 2) {
+      const edgeCeiling = threshold + 12;
+      if (mx < edgeCeiling && sat < 14) {
+        const t = Math.max(0.42, (mx - threshold) / Math.max(10, edgeCeiling - threshold));
+        px[o + 3] = Math.round(px[o + 3] * t);
       }
     }
   }
 
   ctx.putImageData(imgData, 0, 0);
   return source;
+}
+
+function downscaleCanvasIfNeeded(source: HTMLCanvasElement, maxDim: number): HTMLCanvasElement {
+  const sw = source.width;
+  const sh = source.height;
+  const maxSide = Math.max(sw, sh);
+  if (maxSide <= maxDim || sw <= 0 || sh <= 0) return source;
+
+  const scale = maxDim / maxSide;
+  const dw = Math.max(1, Math.round(sw * scale));
+  const dh = Math.max(1, Math.round(sh * scale));
+  const out = document.createElement('canvas');
+  out.width = dw;
+  out.height = dh;
+  const octx = out.getContext('2d');
+  if (!octx) return source;
+  octx.imageSmoothingEnabled = true;
+  octx.imageSmoothingQuality = 'high';
+  octx.drawImage(source, 0, 0, sw, sh, 0, 0, dw, dh);
+  return out;
 }
 
 function trimTransparentBounds(source: HTMLCanvasElement, pad = 4): HTMLCanvasElement {
@@ -363,16 +449,13 @@ export function floodFillKeyBlackBackground(
     const h = img.naturalHeight;
     if (w === 0 || h === 0) return null;
 
-    const scale = Math.min(1, maxDim / Math.max(w, h));
-    const cw = Math.max(1, Math.round(w * scale));
-    const ch = Math.max(1, Math.round(h * scale));
-
+    // Key at full native resolution BEFORE downscaling so bilinear filtering never blends white/black bg into edges
     const off = document.createElement('canvas');
-    off.width = cw;
-    off.height = ch;
+    off.width = w;
+    off.height = h;
     const ctx = off.getContext('2d', { willReadFrequently: true });
     if (!ctx) return null;
-    ctx.drawImage(img, 0, 0, cw, ch);
+    ctx.drawImage(img, 0, 0, w, h);
 
     keyCanvasExterior(off, threshold, adaptiveNeutralBg, keyMode, whiteHoles);
     const trimmed = trimTransparentBounds(off, 4);
@@ -380,7 +463,13 @@ export function floodFillKeyBlackBackground(
       off.width = 0;
       off.height = 0;
     }
-    return trimmed;
+
+    const finalCanvas = downscaleCanvasIfNeeded(trimmed, maxDim);
+    if (finalCanvas !== trimmed) {
+      trimmed.width = 0;
+      trimmed.height = 0;
+    }
+    return finalCanvas;
   } catch {
     return null;
   }
@@ -410,16 +499,13 @@ export function extractKeyedSpriteCell(
     const sw = Math.max(1, Math.floor(cellW));
     const sh = Math.max(1, Math.floor(cellH));
 
-    const scale = Math.min(1, maxCellDim / Math.max(sw, sh));
-    const cw = Math.max(1, Math.round(sw * scale));
-    const ch = Math.max(1, Math.round(sh * scale));
-
+    // Key cell at native resolution BEFORE downscaling to prevent white/dark anti-aliased edge halos
     const off = document.createElement('canvas');
-    off.width = cw;
-    off.height = ch;
+    off.width = sw;
+    off.height = sh;
     const ctx = off.getContext('2d', { willReadFrequently: true });
     if (!ctx) return null;
-    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, cw, ch);
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh);
 
     keyCanvasExterior(off, threshold, adaptiveNeutralBg, keyMode, whiteHoles);
     const trimmed = trimTransparentBounds(off, 4);
@@ -427,7 +513,13 @@ export function extractKeyedSpriteCell(
       off.width = 0;
       off.height = 0;
     }
-    return trimmed;
+
+    const finalCanvas = downscaleCanvasIfNeeded(trimmed, maxCellDim);
+    if (finalCanvas !== trimmed) {
+      trimmed.width = 0;
+      trimmed.height = 0;
+    }
+    return finalCanvas;
   } catch {
     return null;
   }

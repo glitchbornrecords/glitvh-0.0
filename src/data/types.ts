@@ -312,6 +312,9 @@ export interface TrackLevelDef {
   deathQuips: string[];
   deathVerdicts: DeathVerdict[];
   extractQuips: string[];
+  earlyExtractVerdicts?: ExtractVerdict[];
+  firstBossExtractVerdict?: ExtractVerdict;
+  postBossExtractVerdicts?: ExtractVerdict[];
   ambientTint: string;
   crystalPrimary: string;
   crystalSecondary: string;
@@ -323,6 +326,14 @@ export interface DeathVerdict {
   header: string;
   quip: string;
   context?: DeathVerdictContext;
+}
+
+export type ExtractVerdictTier = 'failed' | 'early' | 'first_boss' | 'post_boss';
+
+export interface ExtractVerdict {
+  header: string;
+  quip: string;
+  tier?: 'early' | 'first_boss' | 'post_boss';
 }
 
 export type KeystoneRequirementKind =
@@ -431,7 +442,9 @@ export interface PlayerProfile {
   totalKills: number;
   selectedTrackIndex: number;
   selectedRiskTier: number;
-  unlockedRiskTier?: number; // 0..3 progressive Rift level unlock
+  unlockedRiskTier?: number; // Legacy 0..3 progressive Rift level unlock (backward compat)
+  unlockedRiskTierByTrack?: Record<string, number>; // Per-track 0..3 Rift level unlock
+  firstBossExtractSeen?: boolean; // Triggers one-time highbrow utter disbelief verdict on first Main Boss kill + extract
   unlockedContractTier?: number; // 1..5 progressive stacked Rift Contract unlock
   activeRiskContracts?: RiskContractId[];
   selectedActiveBoost: ActiveBoostKind;

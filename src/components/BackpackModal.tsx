@@ -36,15 +36,18 @@ import {
   computeAdjacencyLinks,
   computeBackpackSnapshot,
   computeRelicCompareDeltas,
+  FEATURE_AUTO_SYNERGY_PAYWALL,
   findAllMergeOpportunities,
   findFirstFit,
   getFootprintBounds,
   getOccupiedCells,
   getRotatedCells,
+  isAutoSynergyUnlocked,
   MergeOpportunity,
   mergeTwoItems,
   previewPlacementSynergies,
   sanitizeBackpackGrid,
+  solveAutoSynergyGrid,
   sortBackpackItems,
   StashSortMode,
 } from '../engine/BackpackEngine';
@@ -63,6 +66,7 @@ interface BackpackModalProps {
   stashOrTray: BackpackItemInstance[];
   activeSkills?: CoreSkillId[];
   characterLevel?: number;
+  hasSupporterPass?: boolean;
   riskTier: number;
   dropLuckRank: number;
   onUpdateItems: (
@@ -108,12 +112,15 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
   stashOrTray,
   activeSkills,
   characterLevel = 999,
+  hasSupporterPass = false,
   onUpdateItems,
   onUnequipAll,
   onClose,
   onPlayMergeSfx,
 }) => {
   const isRunLocked = mode === 'run';
+  const autoSynergyUnlocked = isAutoSynergyUnlocked(hasSupporterPass);
+  const autoSynergyPaywallLocked = FEATURE_AUTO_SYNERGY_PAYWALL && !autoSynergyUnlocked;
   const isLevelLocked = useCallback(
     (item: BackpackItemInstance) => getItemLevel(item) > characterLevel,
     [characterLevel],
@@ -136,9 +143,19 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
   );
   const [sortMode, setSortMode] = useState<StashSortMode>('rarity');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [autoSynergyToast, setAutoSynergyToast] = useState<string | null>(null);
+  const autoSynergyToastTimerRef = useRef<number | null>(null);
   const [viewportW, setViewportW] = useState<number>(() =>
     typeof window !== 'undefined' ? window.innerWidth : 1024,
   );
+
+  useEffect(() => {
+    return () => {
+      if (autoSynergyToastTimerRef.current !== null) {
+        window.clearTimeout(autoSynergyToastTimerRef.current);
+      }
+    };
+  }, []);
 
   // Live Pointer Drag-and-Hold State
   const boardRef = useRef<HTMLDivElement | null>(null);
@@ -430,18 +447,23 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
     return { x: sx / hoverPreview.cells.length, y: sy / hoverPreview.cells.length };
   }, [hoverPreview, cellPx, gapPx]);
 
-  // Convert client pointer coordinates into grid (x, y) centered on the dragged piece's footprint
+  // Floating ghost piece uses translate(-50%, -62%) on a ~78px tall container (60px icon box + 18px label),
+  // lifting the visual icon center 18px above clientY (0.62 * 78 - 30 ≈ 18.4px).
+  const DRAG_GHOST_Y_OFFSET_PX = 18;
+
+  // Convert client pointer coordinates into grid (x, y) centered on the dragged piece's visual ghost footprint
   const resolveBoardCellFromPointer = useCallback(
     (clientX: number, clientY: number, itemId: string, rotation: number): { x: number; y: number } | null => {
       const el = boardRef.current;
       if (!el) return null;
       const rect = el.getBoundingClientRect();
+      const adjustedY = clientY - DRAG_GHOST_Y_OFFSET_PX;
       const pad = cellPx * 0.6;
       if (
         clientX < rect.left - pad ||
         clientX > rect.right + pad ||
-        clientY < rect.top - pad ||
-        clientY > rect.bottom + pad
+        adjustedY < rect.top - pad ||
+        adjustedY > rect.bottom + pad
       ) {
         return null;
       }
@@ -450,7 +472,7 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
       const bounds = getFootprintBounds(rotCells);
       const step = cellPx + gapPx;
       const relX = clientX - rect.left;
-      const relY = clientY - rect.top;
+      const relY = adjustedY - rect.top;
       const rawX = Math.floor((relX - ((bounds.width - 1) * step) * 0.5) / step);
       const rawY = Math.floor((relY - ((bounds.height - 1) * step) * 0.5) / step);
       return {
@@ -630,7 +652,7 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
                 : 'Slotted into Satchel.',
             );
           } else {
-            setStatusMessage('Blocked — press R to rotate or drop on open slots.');
+            setStatusMessage('Blocked — tap Rotate or drop on open slots.');
           }
         }
       }
@@ -686,16 +708,34 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
     });
   };
 
+  const rotateActiveDrag = useCallback(() => {
+    setDragState((prev) => {
+      if (!prev || !prev.active) return prev;
+      const nextRot = (prev.rotation + 1) % 4;
+      const nextHover = resolveBoardCellFromPointer(
+        prev.clientX,
+        prev.clientY,
+        prev.item.itemId,
+        nextRot,
+      );
+      return { ...prev, rotation: nextRot, hoverCell: nextHover };
+    });
+    setPendingRotation((r) => (r + 1) % 4);
+  }, [resolveBoardCellFromPointer]);
+
+  const isDraggingActiveRef = useRef(false);
+  isDraggingActiveRef.current = Boolean(dragState?.active);
+  const rotateActiveDragRef = useRef(rotateActiveDrag);
+  rotateActiveDragRef.current = rotateActiveDrag;
+  const handleRotateSelectedRef = useRef<() => void>(() => {});
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.key === 'r' || e.key === 'R') && !isRunLocked) {
-        if (dragState?.active) {
-          setDragState((prev) =>
-            prev ? { ...prev, rotation: (prev.rotation + 1) % 4 } : null,
-          );
-          setPendingRotation((r) => (r + 1) % 4);
+        if (isDraggingActiveRef.current) {
+          rotateActiveDragRef.current();
         } else {
-          handleRotateSelected();
+          handleRotateSelectedRef.current();
         }
       } else if (e.key === 'Escape' && !embedded) {
         onClose();
@@ -703,7 +743,7 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [isRunLocked, embedded, onClose]);
 
   const flashMsg = (msg: string) => setStatusMessage(msg);
 
@@ -807,6 +847,41 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
     } else {
       setPendingRotation(nextRot);
     }
+  };
+  handleRotateSelectedRef.current = handleRotateSelected;
+
+  const showAutoSynergyToast = (msg: string) => {
+    setAutoSynergyToast(msg);
+    if (autoSynergyToastTimerRef.current !== null) {
+      window.clearTimeout(autoSynergyToastTimerRef.current);
+    }
+    autoSynergyToastTimerRef.current = window.setTimeout(() => {
+      setAutoSynergyToast(null);
+      autoSynergyToastTimerRef.current = null;
+    }, 2800);
+  };
+
+  const handleAutoSynergy = () => {
+    if (isRunLocked) return;
+    if (autoSynergyPaywallLocked) {
+      const msg = 'Supporter Pass feature — unlock Auto-Synergy in Sanctuary.';
+      flashMsg(msg);
+      showAutoSynergyToast(msg);
+      return;
+    }
+    const result = solveAutoSynergyGrid(
+      equippedGrid,
+      stashOrTray,
+      cols,
+      rows,
+      characterLevel,
+    );
+    commitItems(result.equippedGrid, result.hubStash);
+    onPlayMergeSfx();
+    const linkWord = result.resonanceCount === 1 ? 'link' : 'links';
+    const toastMsg = `Auto-Synergy packed: ${result.resonanceCount} Resonance ${linkWord}`;
+    flashMsg(toastMsg);
+    showAutoSynergyToast(toastMsg);
   };
 
   const handleAutoArrange = () => {
@@ -1036,6 +1111,24 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
         referrerPolicy="no-referrer"
       />
 
+      {/* Brief Auto-Synergy Toast Banner */}
+      {autoSynergyToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed left-1/2 top-4 z-[95] -translate-x-1/2 rounded-xl border border-[#C084FC]/60 bg-[#120B22]/96 px-3.5 py-2 shadow-[0_0_24px_rgba(168,85,247,0.45)]"
+        >
+          <div className="flex items-center gap-2 whitespace-nowrap font-display text-xs font-extrabold tracking-wide text-[#F3E8FF]">
+            {autoSynergyPaywallLocked ? (
+              <Lock className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
+            ) : (
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#4ADE80]" />
+            )}
+            <span>{autoSynergyToast}</span>
+          </div>
+        </div>
+      )}
+
       {/* TOP BAR: Mid-Run Lock Banner OR One-Tap Merge Action Banner + Compact Controls */}
       <div className="relative z-10 flex shrink-0 flex-col gap-1.5">
         {isRunLocked && (
@@ -1113,9 +1206,36 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             {!isRunLocked && (
               <>
+                <button
+                  type="button"
+                  onClick={handleAutoSynergy}
+                  disabled={equippedGrid.length === 0 && stashOrTray.length === 0}
+                  title={
+                    autoSynergyPaywallLocked
+                      ? 'Supporter Pass feature'
+                      : 'Auto-pack relics to maximize Resonance links & stats'
+                  }
+                  aria-label={
+                    autoSynergyPaywallLocked
+                      ? 'Auto-Synergy (Supporter Pass feature)'
+                      : 'Auto-Synergy'
+                  }
+                  className={`flex min-h-[34px] items-center gap-1 px-2.5 text-[11px] font-display font-extrabold tracking-wide disabled:opacity-40 cursor-pointer ${
+                    autoSynergyPaywallLocked
+                      ? 'stone-button text-[#B8AED6]/80'
+                      : 'stone-button-primary text-[#FEF3C7]'
+                  }`}
+                >
+                  {autoSynergyPaywallLocked ? (
+                    <Lock className="h-3.5 w-3.5 text-[#F59E0B]" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5 text-[#FDE68A]" />
+                  )}
+                  <span>Auto-Synergy</span>
+                </button>
                 <button
                   type="button"
                   onClick={handleAutoArrange}
@@ -1567,7 +1687,7 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
               <span className="truncate text-[#C4B5CD]">
                 {isRunLocked
                   ? 'Tap any relic to inspect stats'
-                  : 'Drag any relic to see live synergies · R to rotate'}
+                  : 'Drag any relic to see live synergies · Tap Rotate to turn'}
               </span>
             )}
             {selectedItem && !isRunLocked && (
@@ -1656,6 +1776,30 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
             </div>
           );
         })()}
+
+        {/* On-screen Floating ROTATE Button while actively dragging (mobile & touch friendly) */}
+        {dragState?.active && !isRunLocked && (
+          <button
+            type="button"
+            aria-label="Rotate dragged relic 90 degrees"
+            onPointerDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              rotateActiveDrag();
+            }}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            className="stone-button-primary fixed bottom-6 right-4 z-[90] flex min-h-[48px] items-center gap-2 rounded-2xl border border-[#38BDF8]/70 px-4 py-2.5 font-display text-xs font-extrabold tracking-wider text-white shadow-[0_0_24px_rgba(56,189,248,0.5)] touch-none cursor-pointer"
+          >
+            <RotateCw className="h-4 w-4 text-[#BAE6FD]" />
+            <span>ROTATE</span>
+            <span className="rounded bg-[#0A0714]/70 px-1.5 py-0.5 font-mono-num text-[10px] text-[#38BDF8]">
+              {dragState.rotation * 90}°
+            </span>
+          </button>
+        )}
 
         {/* BOTTOM: TABBED STASH LIST + INSPECTOR + RECIPES (Internal Scroll Only!) */}
         <div className="stone-card flex min-h-0 flex-1 flex-col overflow-hidden">

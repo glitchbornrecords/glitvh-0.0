@@ -41,7 +41,7 @@ export const ENEMY_CATALOG: Record<EnemyArchetype, EnemyDef> = {
     metaXpValue: 14,
     aiStyle: 'weave',
     accentColor: '#38BDF8',
-    lore: 'Swarms in erratic flank waves, draining attention and stamina.',
+    lore: 'Broadcast-bred attention parasite that swarms in jagged flank vectors, leeching focus and pulse.',
   },
   BotFarmCaster: {
     archetype: 'BotFarmCaster',
@@ -58,7 +58,7 @@ export const ENEMY_CATALOG: Record<EnemyArchetype, EnemyDef> = {
     metaXpValue: 28,
     aiStyle: 'caster',
     accentColor: '#A855F7',
-    lore: 'Keeps medium range and fires corrupted telemetry bolts.',
+    lore: 'Synthetic choir node holding mid-lane distance to volley corrupted telemetry bolts.',
   },
   ModerationBrute: {
     archetype: 'ModerationBrute',
@@ -75,7 +75,7 @@ export const ENEMY_CATALOG: Record<EnemyArchetype, EnemyDef> = {
     metaXpValue: 48,
     aiStyle: 'brute',
     accentColor: '#F43F5E',
-    lore: 'Power-tripping cartoon hall-monitor brute rocking a cracked VR visor and a giant red BANNED mallet.',
+    lore: 'Sanction-enforcer revenant in a fractured visor, swinging a crimson ban-hammer that splits stone and signal alike.',
   },
   ProxyHoundMiniBoss: {
     archetype: 'ProxyHoundMiniBoss',
@@ -94,7 +94,7 @@ export const ENEMY_CATALOG: Record<EnemyArchetype, EnemyDef> = {
     metaXpValue: 240,
     aiStyle: 'miniboss',
     accentColor: '#F59E0B',
-    lore: 'Mid-song hunter stalking the courtyard at 49% track progress with telegraphed lunges.',
+    lore: 'Mid-song broadcast hound stalking the clifftop courtyard at 49% runtime with lethal dash-lunges and twin claw shockwaves.',
   },
   FeedKingMainBoss: {
     archetype: 'FeedKingMainBoss',
@@ -112,7 +112,7 @@ export const ENEMY_CATALOG: Record<EnemyArchetype, EnemyDef> = {
     metaXpValue: 540,
     aiStyle: 'mainboss',
     accentColor: '#E11D48',
-    lore: 'Enthroned overlord of Archive 01. Enrages at 50% HP with radial bursts and drone summons.',
+    lore: 'Enthroned signal sovereign of Archive 01. Sweeps the flagstones with crimson broadcast beams, summons Doomscroll Drones, and unleashes radial volleys.',
   },
   OverclockedSovereignBoss: {
     archetype: 'OverclockedSovereignBoss',
@@ -131,7 +131,7 @@ export const ENEMY_CATALOG: Record<EnemyArchetype, EnemyDef> = {
     metaXpValue: 960,
     aiStyle: 'monsterboss',
     accentColor: '#FF4D94',
-    lore: 'Encore Loop 2 apex sovereign. Drops peak Legendary and Mythic gothic relics.',
+    lore: 'Encore Loop 2 overclocked monarch. Carves the arena with rotating cross-lasers before erupting into a Phase 2 nova surge below 50% HP.',
   },
   FlatlineWisp: {
     archetype: 'FlatlineWisp',
@@ -148,7 +148,7 @@ export const ENEMY_CATALOG: Record<EnemyArchetype, EnemyDef> = {
     metaXpValue: 16,
     aiStyle: 'weave',
     accentColor: '#4ADE80',
-    lore: 'Glitched-in cartoon EKG monitor gremlin with snapping alligator-clip arms and a manic flatline grin.',
+    lore: 'Glitched telemetry specter trailing live EKG leads and snapping electrode jaws across the darkened ward.',
   },
   IvDripPhantom: {
     archetype: 'IvDripPhantom',
@@ -165,7 +165,7 @@ export const ENEMY_CATALOG: Record<EnemyArchetype, EnemyDef> = {
     metaXpValue: 30,
     aiStyle: 'caster',
     accentColor: '#38BDF8',
-    lore: 'Mischievous glowing IV bag rolling across the ER tiles on squeaky casters, lobbing neon saline bolts.',
+    lore: 'Haunted infusion rig gliding across wet ER linoleum, lobbing pressurized neon-saline bolts from range.',
   },
   CodeBlueWarden: {
     archetype: 'CodeBlueWarden',
@@ -182,7 +182,7 @@ export const ENEMY_CATALOG: Record<EnemyArchetype, EnemyDef> = {
     metaXpValue: 52,
     aiStyle: 'brute',
     accentColor: '#60A5FA',
-    lore: 'Glitched red-and-white ER crash cart sporting a spinning blue siren and sparking defibrillator boxing gloves.',
+    lore: 'Possessed emergency crash-rig strobing cold triage blue, charging down the corridor with high-voltage defibrillator gauntlets.',
   },
   FluorescentShade: {
     archetype: 'FluorescentShade',
@@ -199,7 +199,7 @@ export const ENEMY_CATALOG: Record<EnemyArchetype, EnemyDef> = {
     metaXpValue: 28,
     aiStyle: 'chase',
     accentColor: '#C084FC',
-    lore: 'Sleep-deprived midnight ER orderly in rumpled teal scrubs wearing a buzzing fluorescent ceiling tube halo.',
+    lore: 'Hollowed midnight ward orderly crowned by a buzzing fluorescent halo, stalking survivors through the rain-lit triage wing.',
   },
   CodeBlackMiniBoss: {
     archetype: 'CodeBlackMiniBoss',
@@ -218,7 +218,7 @@ export const ENEMY_CATALOG: Record<EnemyArchetype, EnemyDef> = {
     metaXpValue: 275,
     aiStyle: 'miniboss',
     accentColor: '#F59E0B',
-    lore: 'Glitched bipedal ER ambulance juggernaut with glaring bumper jaws and roaring rooftop sirens.',
+    lore: 'Armored midnight-triage juggernaut pulsing short magnetic draw waves before discharging lethal defibrillator shock-novas.',
   },
   WaitingRoomReaperBoss: {
     archetype: 'WaitingRoomReaperBoss',
@@ -236,7 +236,7 @@ export const ENEMY_CATALOG: Record<EnemyArchetype, EnemyDef> = {
     metaXpValue: 600,
     aiStyle: 'mainboss',
     accentColor: '#A855F7',
-    lore: 'Chief ER Surgeon Reaper in tattered surgical scrubs wielding an oversized bone-saw scythe and vital monitor.',
+    lore: 'Chief Midnight Surgeon draped in blood-stained scrubs, cleaving the ward with bone-saw dashes, EKG cross-waves, and summoned Flatline Wisps.',
   },
   ShatteredHeartMonsterBoss: {
     archetype: 'ShatteredHeartMonsterBoss',
@@ -255,7 +255,7 @@ export const ENEMY_CATALOG: Record<EnemyArchetype, EnemyDef> = {
     metaXpValue: 1080,
     aiStyle: 'monsterboss',
     accentColor: '#FF4D94',
-    lore: 'Encore Loop 2 ICU horror — a giant cracked biomechanical heart tangled in live EKG cables and monitors.',
+    lore: 'Encore Loop 2 ICU reliquary horror — a fractured biomechanical heart pulsing heartbreak rings and radial shard volleys before snapping into crimson frenzy below 50% HP.',
   },
 };
 

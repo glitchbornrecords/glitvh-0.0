@@ -2,12 +2,21 @@ import {
   BackpackItemDef,
   BackpackItemInstance,
   PlayerProfile,
+  RARITY_META,
   RarityTier,
   RiskContractId,
   RolledAffix,
   TrackMasteryRecord,
 } from './types';
-import { getItemLevel, rollAffixesForItem } from './items';
+import {
+  getAffixHybridMultiplier,
+  getItemLevel,
+  getItemLevelStatMultiplier,
+  getStatAffixDecimals,
+  getTierMultiplier,
+  rollAffixesForItem,
+  STAT_AFFIX_POOL,
+} from './items';
 
 // =========================================================================
 // 1. PROGRESSIVE 5-STEP STACKED RIFT CONTRACTS & RIFT TIER UNLOCK LADDER
@@ -131,7 +140,25 @@ export function isContractUnlocked(profile: PlayerProfile, contractId: RiskContr
   return def.order <= getUnlockedContractTier(profile);
 }
 
-export function getUnlockedRiskTier(profile: PlayerProfile): number {
+export function getUnlockedRiskTier(profile: PlayerProfile, trackId?: string): number {
+  const byTrack = profile.unlockedRiskTierByTrack;
+  if (trackId) {
+    if (byTrack && typeof byTrack[trackId] === 'number' && Number.isFinite(byTrack[trackId])) {
+      return Math.max(0, Math.min(3, byTrack[trackId]));
+    }
+    if (!byTrack) {
+      return Math.max(0, Math.min(3, profile.unlockedRiskTier ?? 0));
+    }
+    return 0;
+  }
+  if (byTrack) {
+    const vals = Object.values(byTrack).filter(
+      (v): v is number => typeof v === 'number' && Number.isFinite(v),
+    );
+    if (vals.length > 0) {
+      return Math.max(0, Math.min(3, Math.max(...vals, profile.unlockedRiskTier ?? 0)));
+    }
+  }
   return Math.max(0, Math.min(3, profile.unlockedRiskTier ?? 0));
 }
 
@@ -179,21 +206,80 @@ export function evaluateContractLadderUnlock(
 }
 
 /**
- * Sequential Rift Risk Tier unlock (0 -> 1 -> 2 -> 3) upon completing a full song on the current highest unlocked Rift Tier.
+ * Sequential per-track Rift Risk Tier unlock (0 -> 1 -> 2 -> 3) upon completing a full song
+ * on the current highest unlocked Rift Tier for that track.
+ * Supports both per-track `(profile, trackId, runRiskTier, completedFullSong)` and legacy
+ * `(currentUnlockedRisk, runRiskTier, completedFullSong)` signatures.
  */
+export function evaluateRiskTierUnlock(
+  profile: PlayerProfile,
+  trackId: string,
+  runRiskTier: number,
+  completedFullSong: boolean,
+): {
+  nextRiskTier: number;
+  unlockedNewRisk: boolean;
+  unlockedRiskTierByTrack: Record<string, number>;
+};
 export function evaluateRiskTierUnlock(
   currentUnlockedRisk: number,
   runRiskTier: number,
   completedFullSong: boolean,
-): { nextRiskTier: number; unlockedNewRisk: boolean } {
-  const cur = Math.max(0, Math.min(3, currentUnlockedRisk));
-  if (!completedFullSong || cur >= 3) {
+): { nextRiskTier: number; unlockedNewRisk: boolean };
+export function evaluateRiskTierUnlock(
+  profileOrCurrent: PlayerProfile | number,
+  trackIdOrRunRisk: string | number,
+  runRiskOrCompleted: number | boolean,
+  completedFullSongArg?: boolean,
+): {
+  nextRiskTier: number;
+  unlockedNewRisk: boolean;
+  unlockedRiskTierByTrack?: Record<string, number>;
+} {
+  if (typeof profileOrCurrent === 'number') {
+    const cur = Math.max(0, Math.min(3, profileOrCurrent));
+    const runRiskTier = typeof trackIdOrRunRisk === 'number' ? trackIdOrRunRisk : 0;
+    const completedFullSong = Boolean(runRiskOrCompleted);
+    if (!completedFullSong || cur >= 3) {
+      return { nextRiskTier: cur, unlockedNewRisk: false };
+    }
+    if (runRiskTier >= cur) {
+      return { nextRiskTier: cur + 1, unlockedNewRisk: true };
+    }
     return { nextRiskTier: cur, unlockedNewRisk: false };
   }
-  if (runRiskTier >= cur) {
-    return { nextRiskTier: cur + 1, unlockedNewRisk: true };
+
+  const profile = profileOrCurrent;
+  const trackId = String(trackIdOrRunRisk);
+  const runRiskTier = typeof runRiskOrCompleted === 'number' ? runRiskOrCompleted : 0;
+  const completedFullSong = Boolean(completedFullSongArg);
+  const cur = getUnlockedRiskTier(profile, trackId);
+  const nextMap: Record<string, number> = { ...(profile.unlockedRiskTierByTrack ?? {}) };
+  if (typeof nextMap[trackId] !== 'number') {
+    nextMap[trackId] = cur;
   }
-  return { nextRiskTier: cur, unlockedNewRisk: false };
+
+  if (!completedFullSong || cur >= 3) {
+    return {
+      nextRiskTier: cur,
+      unlockedNewRisk: false,
+      unlockedRiskTierByTrack: nextMap,
+    };
+  }
+  if (runRiskTier >= cur) {
+    const next = cur + 1;
+    nextMap[trackId] = next;
+    return {
+      nextRiskTier: next,
+      unlockedNewRisk: true,
+      unlockedRiskTierByTrack: nextMap,
+    };
+  }
+  return {
+    nextRiskTier: cur,
+    unlockedNewRisk: false,
+    unlockedRiskTierByTrack: nextMap,
+  };
 }
 
 export interface ComputedContractModifiers {
@@ -354,15 +440,67 @@ export function getReforgeShardCost(rarity: RarityTier, hasLockedAffix: boolean)
   return hasLockedAffix ? Math.round(base * 2.2) : base;
 }
 
+/**
+ * Estimates any extra merge amplification already present on an item's stat affixes
+ * (e.g. from stacked tier/hybrid merges) relative to a fresh baseline roll at its
+ * current rarity, tier, and itemLevel, so reforging never strips merge gains.
+ */
+function detectMergeAmplification(
+  def: BackpackItemDef,
+  item: BackpackItemInstance,
+): number {
+  const itemLv = getItemLevel(item);
+  const baselineScale =
+    RARITY_META[item.rarity].rollMult *
+    getTierMultiplier(item.tier) *
+    getItemLevelStatMultiplier(itemLv) *
+    getAffixHybridMultiplier(def);
+  if (baselineScale <= 0) return 1;
+
+  let maxRatio = 1;
+  for (const af of item.affixes) {
+    if (!af.statKey || !af.maxRoll || af.maxRoll <= 0) continue;
+    const tpl = STAT_AFFIX_POOL.find((t) => t.statKey === af.statKey);
+    if (!tpl || tpl.baseMax <= 0) continue;
+    const expectedMax = tpl.baseMax * baselineScale;
+    if (expectedMax > 0) {
+      const ratio = af.maxRoll / expectedMax;
+      if (ratio > maxRatio) maxRatio = ratio;
+    }
+  }
+  return maxRatio > 1.03 ? Math.min(1.6, maxRatio) : 1;
+}
+
+function scaleStatAffixPreservingDecimals(af: RolledAffix, mult: number): RolledAffix {
+  if (af.skillId || !af.statKey || Math.abs(mult - 1) < 0.005) return af;
+  const decimals = getStatAffixDecimals(af.statKey, af.value);
+  const minFloor = decimals > 0 ? Number((1 / Math.pow(10, decimals)).toFixed(decimals)) : 1;
+  const nextMin = Math.max(minFloor, Number((af.minRoll * mult).toFixed(decimals)));
+  const nextMax = Math.max(nextMin, Number((af.maxRoll * mult).toFixed(decimals)));
+  const nextVal = Math.max(minFloor, Number((af.value * mult).toFixed(decimals)));
+  return {
+    ...af,
+    value: nextVal,
+    minRoll: nextMin,
+    maxRoll: nextMax,
+  };
+}
+
 export function rerollAffixesWithLock(
   def: BackpackItemDef,
   item: BackpackItemInstance,
   lockedAffixId?: string | null,
 ): RolledAffix[] {
   const itemLv = getItemLevel(item);
-  let fresh = rollAffixesForItem(def, item.rarity, item.tier, itemLv);
+  const mergeAmp = detectMergeAmplification(def, item);
+
+  let fresh = rollAffixesForItem(def, item.rarity, item.tier, itemLv).map((af) =>
+    scaleStatAffixPreservingDecimals(af, mergeAmp),
+  );
   if (fresh.length === 0) {
-    fresh = rollAffixesForItem(def, 'Uncommon', item.tier, itemLv).slice(0, 1);
+    fresh = rollAffixesForItem(def, 'Uncommon', item.tier, itemLv)
+      .slice(0, 1)
+      .map((af) => scaleStatAffixPreservingDecimals(af, mergeAmp));
   }
   if (!lockedAffixId || item.affixes.length <= 1) return fresh;
   const locked = item.affixes.find((a) => a.id === lockedAffixId);
@@ -375,8 +513,12 @@ export function rerollAffixesWithLock(
     return true;
   });
 
-  if (filtered.length < targetCount - 1) {
-    const extra = rollAffixesForItem(def, item.rarity, item.tier, itemLv);
+  let guard = 0;
+  while (filtered.length < targetCount - 1 && guard < 4) {
+    guard += 1;
+    const extra = rollAffixesForItem(def, item.rarity, item.tier, itemLv).map((af) =>
+      scaleStatAffixPreservingDecimals(af, mergeAmp),
+    );
     for (const candidate of extra) {
       if (filtered.length >= targetCount - 1) break;
       const dupLocked =
@@ -391,7 +533,135 @@ export function rerollAffixesWithLock(
     }
   }
 
-  return [locked, ...filtered.slice(0, targetCount - 1)];
+  const usedIds = new Set<string>([locked.id]);
+  const deduped = filtered.slice(0, targetCount - 1).map((af, idx) => {
+    if (!usedIds.has(af.id)) {
+      usedIds.add(af.id);
+      return af;
+    }
+    const nextId = `${af.id}_rf_${idx}`;
+    usedIds.add(nextId);
+    return { ...af, id: nextId };
+  });
+
+  return [locked, ...deduped];
+}
+
+// =========================================================================
+// 3B. FORGE INFUSE ITEM LEVEL & NON-DESTRUCTIVE RARITY IMBUE (SHARD SINKS)
+// =========================================================================
+
+export const INFUSE_BASE_COST_PER_LEVEL: Record<RarityTier, number> = {
+  Common: 10,
+  Uncommon: 14,
+  Rare: 20,
+  Epic: 28,
+  Legendary: 38,
+  Mythic: 50,
+};
+
+export const IMBUE_RARITY_SHARD_COST: Record<RarityTier, number> = {
+  Common: 45,
+  Uncommon: 75,
+  Rare: 120,
+  Epic: 195,
+  Legendary: 320,
+  Mythic: 0,
+};
+
+export function getInfuseItemLevelCost(
+  item: Pick<BackpackItemInstance, 'rarity' | 'itemLevel'>,
+  targetLevel: number,
+): { levelsGained: number; nextLevel: number; cost: number } {
+  const currentLv = getItemLevel(item);
+  const clampedTarget = Math.max(currentLv, Math.round(targetLevel || 1));
+  const levelsGained = Math.max(0, clampedTarget - currentLv);
+  if (levelsGained === 0) {
+    return { levelsGained: 0, nextLevel: currentLv, cost: 0 };
+  }
+  const perLevelBase = INFUSE_BASE_COST_PER_LEVEL[item.rarity] ?? 20;
+  const cost = Math.round(
+    levelsGained * (perLevelBase + Math.floor(currentLv * 0.6)) * (levelsGained >= 5 ? 0.85 : 1),
+  );
+  return { levelsGained, nextLevel: clampedTarget, cost };
+}
+
+/**
+ * Raises a relic's itemLevel toward targetLevel (up to character overallLevel)
+ * and proportionally scales all existing stat affixes so early god-roll drops never rot.
+ */
+export function infuseItemLevel(
+  item: BackpackItemInstance,
+  targetLevel: number,
+): BackpackItemInstance {
+  const prevLv = getItemLevel(item);
+  const nextLv = Math.max(prevLv, Math.round(targetLevel || 1));
+  if (nextLv <= prevLv) return item;
+
+  const ratio =
+    getItemLevelStatMultiplier(nextLv) / Math.max(0.01, getItemLevelStatMultiplier(prevLv));
+  const nextAffixes = item.affixes.map((af) => scaleStatAffixPreservingDecimals(af, ratio));
+
+  return {
+    ...item,
+    itemLevel: nextLv,
+    affixes: nextAffixes,
+  };
+}
+
+/**
+ * Non-destructive Rarity Imbue: preserves ALL existing & sealed affixes intact
+ * and appends fresh non-duplicate affix slots for the higher rarity tier.
+ * Also supports Legendary -> Mythic ascension (attaching mythicPowerId when defined).
+ */
+export function imbueItemRarity(
+  def: BackpackItemDef,
+  item: BackpackItemInstance,
+  nextRarity: RarityTier,
+): BackpackItemInstance {
+  const itemLv = getItemLevel(item);
+  const nextMeta = RARITY_META[nextRarity];
+  const mergeAmp = detectMergeAmplification(def, item);
+
+  const kept: RolledAffix[] = item.affixes.map((af) => ({ ...af }));
+  const desiredCount = Math.min(
+    nextMeta.affixMax,
+    Math.max(nextMeta.affixMin, kept.length + 1),
+  );
+  const usedIds = new Set(kept.map((a) => a.id));
+
+  let guard = 0;
+  while (kept.length < desiredCount && guard < 6) {
+    guard += 1;
+    const candidates = rollAffixesForItem(def, nextRarity, item.tier, itemLv).map((af) =>
+      scaleStatAffixPreservingDecimals(af, mergeAmp),
+    );
+    for (const cand of candidates) {
+      if (kept.length >= desiredCount) break;
+      const dup = kept.some(
+        (existing) =>
+          (cand.statKey && existing.statKey === cand.statKey) ||
+          (cand.skillId && existing.skillId === cand.skillId),
+      );
+      if (dup) continue;
+      let id = cand.id;
+      if (usedIds.has(id)) {
+        id = `${cand.id}_imb_${kept.length}`;
+      }
+      usedIds.add(id);
+      kept.push({ ...cand, id });
+    }
+  }
+
+  return {
+    ...item,
+    rarity: nextRarity,
+    affixes: kept,
+    mythicPowerId:
+      nextRarity === 'Mythic'
+        ? item.mythicPowerId ?? def.mythicPowerId
+        : item.mythicPowerId,
+  };
 }
 
 // =========================================================================

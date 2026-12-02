@@ -8,14 +8,16 @@ const PREVIEW_RARITIES: RarityTier[] = ['Rare', 'Epic', 'Legendary', 'Mythic'];
 interface RecipeBlueprintDetailsProps {
   itemId: string;
   defaultRarity?: RarityTier;
+  characterLevel?: number;
 }
 
 export const RecipeBlueprintDetails: React.FC<RecipeBlueprintDetailsProps> = ({
   itemId,
   defaultRarity = 'Epic',
+  characterLevel = 1,
 }) => {
   const [rarity, setRarity] = useState<RarityTier>(defaultRarity);
-  const bp = getRecipeBlueprintPreview(itemId, rarity, 1);
+  const bp = getRecipeBlueprintPreview(itemId, rarity, 1, characterLevel);
 
   if (!bp) return null;
 
@@ -27,7 +29,7 @@ export const RecipeBlueprintDetails: React.FC<RecipeBlueprintDetailsProps> = ({
       {/* Rarity Preview Selector */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="font-mono-num text-[10px] font-bold uppercase tracking-wider text-[#9C95B4]">
-          Grid {bp.cellSpanLabel} · {tagLine}
+          Grid {bp.cellSpanLabel} · {tagLine} · iLv {bp.previewItemLevel}
         </span>
         <div className="flex items-center gap-1">
           {PREVIEW_RARITIES.map((r) => {

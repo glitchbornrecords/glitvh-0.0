@@ -344,14 +344,316 @@ function drawPhantomGlaiveSprite(
   return true;
 }
 
+type StampKey =
+  | 'shadow_chest'
+  | 'shadow_pickup'
+  | 'xp_tier1'
+  | 'xp_tier2'
+  | 'xp_tier3'
+  | 'fb_xp_tier1'
+  | 'fb_xp_tier2'
+  | 'fb_xp_tier3'
+  | 'hp_halo'
+  | 'fb_hp'
+  | 'mana_halo'
+  | 'orbit_resonant'
+  | 'orbit_teal'
+  | 'spike_beam'
+  | 'enemy_proj_aura'
+  | 'enemy_proj_core';
+
+const stampCache = new Map<StampKey, HTMLCanvasElement>();
+
+function bakeRadialStamp(
+  size: number,
+  stops: Array<[number, string]>,
+  innerRFrac = 0,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const off = document.createElement('canvas');
+  off.width = size;
+  off.height = size;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+  const half = size * 0.5;
+  const grad = octx.createRadialGradient(half, half, half * innerRFrac, half, half, half);
+  for (const [offset, color] of stops) {
+    grad.addColorStop(offset, color);
+  }
+  octx.fillStyle = grad;
+  octx.fillRect(0, 0, size, size);
+  return off;
+}
+
+function bakeSpikeBeamStamp(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const off = document.createElement('canvas');
+  off.width = 64;
+  off.height = 4;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+  const grad = octx.createLinearGradient(0, 0, 64, 0);
+  grad.addColorStop(0, 'rgba(244, 63, 94, 0)');
+  grad.addColorStop(0.35, 'rgba(244, 63, 94, 0.85)');
+  grad.addColorStop(0.5, 'rgba(254, 226, 226, 1)');
+  grad.addColorStop(0.65, 'rgba(244, 63, 94, 0.85)');
+  grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+  octx.fillStyle = grad;
+  octx.fillRect(0, 0, 64, 4);
+  return off;
+}
+
 /**
- * Call when starting a combat run so all 6 VFX plates + Floating Runic Saw-Glaive bake
- * smoothly on demand (avoiding 28MB of unused bitmap RAM while browsing Sanctuary).
+ * Pre-bakes a high-contrast directional enemy projectile stamp:
+ * solid obsidian-black void core ringed by blazing crimson-amber danger fire
+ * so enemy shots punch unmistakably through bright additive player spells.
+ */
+function bakeEnemyProjectileCoreStamp(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  const w = 96;
+  const h = 64;
+  const off = document.createElement('canvas');
+  off.width = w;
+  off.height = h;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+
+  const cx = w * 0.62;
+  const cy = h * 0.5;
+
+  // 1. Directional blazing crimson-amber danger wake tail (pointing left / behind velocity)
+  const tailGrad = octx.createLinearGradient(6, cy, cx + 18, cy);
+  tailGrad.addColorStop(0, 'rgba(225, 29, 72, 0)');
+  tailGrad.addColorStop(0.45, 'rgba(225, 29, 72, 0.82)');
+  tailGrad.addColorStop(0.8, 'rgba(251, 146, 60, 0.96)');
+  tailGrad.addColorStop(1, 'rgba(254, 240, 138, 0.95)');
+  octx.fillStyle = tailGrad;
+  octx.beginPath();
+  octx.moveTo(cx + 22, cy);
+  octx.quadraticCurveTo(cx + 4, cy - 22, 6, cy);
+  octx.quadraticCurveTo(cx + 4, cy + 22, cx + 22, cy);
+  octx.closePath();
+  octx.fill();
+
+  // 2. Crisp blazing amber-crimson outer ring
+  const rimGrad = octx.createRadialGradient(cx, cy, 8, cx, cy, 20);
+  rimGrad.addColorStop(0, '#FEF08A');
+  rimGrad.addColorStop(0.45, '#FB923C');
+  rimGrad.addColorStop(0.78, '#E11D48');
+  rimGrad.addColorStop(1, 'rgba(159, 18, 57, 0)');
+  octx.fillStyle = rimGrad;
+  octx.beginPath();
+  octx.arc(cx, cy, 20, 0, Math.PI * 2);
+  octx.fill();
+
+  // 3. Pitch-black obsidian danger core (guarantees readability against any bright VFX)
+  octx.fillStyle = '#09030D';
+  octx.beginPath();
+  octx.arc(cx, cy, 10.5, 0, Math.PI * 2);
+  octx.fill();
+
+  // 4. Razor-sharp hot amber-crimson danger rim stroke around the dark core
+  octx.strokeStyle = '#FDE047';
+  octx.lineWidth = 2.4;
+  octx.beginPath();
+  octx.arc(cx, cy, 11, 0, Math.PI * 2);
+  octx.stroke();
+
+  octx.strokeStyle = '#FF2A4B';
+  octx.lineWidth = 1.6;
+  octx.beginPath();
+  octx.arc(cx, cy, 13.4, 0, Math.PI * 2);
+  octx.stroke();
+
+  // 5. Tiny hot crimson-white danger eye glint inside the dark core
+  octx.fillStyle = '#FFE4E6';
+  octx.beginPath();
+  octx.arc(cx + 2.2, cy - 1.4, 2.4, 0, Math.PI * 2);
+  octx.fill();
+
+  return off;
+}
+
+function getOrBakeStamp(key: StampKey): HTMLCanvasElement | null {
+  const existing = stampCache.get(key);
+  if (existing) return existing;
+  let baked: HTMLCanvasElement | null = null;
+  switch (key) {
+    case 'shadow_chest':
+      baked = bakeRadialStamp(64, [
+        [0, 'rgba(4, 3, 10, 0.65)'],
+        [1, 'rgba(4, 3, 10, 0)'],
+      ], 0.12);
+      break;
+    case 'shadow_pickup':
+      baked = bakeRadialStamp(48, [
+        [0, 'rgba(4, 3, 9, 0.48)'],
+        [1, 'rgba(4, 3, 9, 0)'],
+      ], 0.1);
+      break;
+    case 'xp_tier1':
+      baked = bakeRadialStamp(64, [
+        [0, 'rgba(56, 189, 248, 0.34)'],
+        [0.55, 'rgba(99, 102, 241, 0.14)'],
+        [1, 'rgba(56, 189, 248, 0)'],
+      ]);
+      break;
+    case 'xp_tier2':
+      baked = bakeRadialStamp(64, [
+        [0, 'rgba(192, 132, 252, 0.40)'],
+        [0.55, 'rgba(139, 92, 246, 0.18)'],
+        [1, 'rgba(139, 92, 246, 0)'],
+      ]);
+      break;
+    case 'xp_tier3':
+      baked = bakeRadialStamp(64, [
+        [0, 'rgba(251, 191, 36, 0.42)'],
+        [0.55, 'rgba(192, 132, 252, 0.22)'],
+        [1, 'rgba(192, 132, 252, 0)'],
+      ]);
+      break;
+    case 'fb_xp_tier1':
+      baked = bakeRadialStamp(48, [
+        [0, '#FFFFFF'],
+        [0.45, '#38BDF8'],
+        [1, 'rgba(0,0,0,0)'],
+      ]);
+      break;
+    case 'fb_xp_tier2':
+      baked = bakeRadialStamp(48, [
+        [0, '#FFFFFF'],
+        [0.45, '#C084FC'],
+        [1, 'rgba(0,0,0,0)'],
+      ]);
+      break;
+    case 'fb_xp_tier3':
+      baked = bakeRadialStamp(48, [
+        [0, '#FFFFFF'],
+        [0.45, '#FBBF24'],
+        [1, 'rgba(0,0,0,0)'],
+      ]);
+      break;
+    case 'hp_halo':
+      baked = bakeRadialStamp(64, [
+        [0, 'rgba(244, 63, 94, 0.44)'],
+        [0.55, 'rgba(225, 29, 72, 0.18)'],
+        [1, 'rgba(225, 29, 72, 0)'],
+      ]);
+      break;
+    case 'fb_hp':
+      baked = bakeRadialStamp(48, [
+        [0, '#FFE4E6'],
+        [0.5, '#F43F5E'],
+        [1, 'rgba(225, 29, 72, 0)'],
+      ]);
+      break;
+    case 'mana_halo':
+      baked = bakeRadialStamp(64, [
+        [0, 'rgba(56, 189, 248, 0.44)'],
+        [0.6, 'rgba(37, 99, 235, 0.16)'],
+        [1, 'rgba(37, 99, 235, 0)'],
+      ]);
+      break;
+    case 'orbit_resonant':
+      baked = bakeRadialStamp(64, [
+        [0, 'rgba(192, 132, 252, 0.42)'],
+        [0.6, 'rgba(56, 189, 248, 0.14)'],
+        [1, 'rgba(0, 0, 0, 0)'],
+      ]);
+      break;
+    case 'orbit_teal':
+      baked = bakeRadialStamp(64, [
+        [0, 'rgba(45, 212, 191, 0.34)'],
+        [0.6, 'rgba(56, 189, 248, 0.14)'],
+        [1, 'rgba(0, 0, 0, 0)'],
+      ]);
+      break;
+    case 'spike_beam':
+      baked = bakeSpikeBeamStamp();
+      break;
+    case 'enemy_proj_aura':
+      baked = bakeRadialStamp(64, [
+        [0, 'rgba(255, 42, 75, 0.56)'],
+        [0.5, 'rgba(251, 146, 60, 0.24)'],
+        [1, 'rgba(225, 29, 72, 0)'],
+      ]);
+      break;
+    case 'enemy_proj_core':
+      baked = bakeEnemyProjectileCoreStamp();
+      break;
+  }
+  if (baked) {
+    stampCache.set(key, baked);
+  }
+  return baked;
+}
+
+/**
+ * Call when starting a combat run so all 6 VFX plates + Floating Runic Saw-Glaive + reusable
+ * offscreen glow/projectile stamps bake smoothly on demand (avoiding unused bitmap RAM in Sanctuary).
  */
 export function preloadCombatVfx(): void {
   if (typeof window === 'undefined') return;
   ensurePlatesPreloaded();
   ensurePhantomGlaiveLoaded();
+  getOrBakeStamp('shadow_chest');
+  getOrBakeStamp('shadow_pickup');
+  getOrBakeStamp('xp_tier1');
+  getOrBakeStamp('xp_tier2');
+  getOrBakeStamp('xp_tier3');
+  getOrBakeStamp('hp_halo');
+  getOrBakeStamp('mana_halo');
+  getOrBakeStamp('enemy_proj_aura');
+  getOrBakeStamp('enemy_proj_core');
+}
+
+/**
+ * Releases all cached VFX quad canvases, phantom glaive canvas, and pre-baked glow/projectile
+ * stamps on track switch or combat unmount so GPU/2D canvas memory is reclaimed cleanly.
+ */
+export function disposeCombatVfx(): void {
+  for (const key of Object.keys(plateCache) as PlateKey[]) {
+    const entry = plateCache[key];
+    if (entry) {
+      if (entry.img) {
+        entry.img.onload = null;
+        entry.img.onerror = null;
+        entry.img.src = '';
+        entry.img = null;
+      }
+      for (let i = 0; i < entry.quads.length; i += 1) {
+        const q = entry.quads[i];
+        if (q) {
+          q.width = 0;
+          q.height = 0;
+          entry.quads[i] = null;
+        }
+      }
+      entry.ready = false;
+    }
+    delete plateCache[key];
+  }
+
+  if (phantomGlaiveCache) {
+    if (phantomGlaiveCache.img) {
+      phantomGlaiveCache.img.onload = null;
+      phantomGlaiveCache.img.onerror = null;
+      phantomGlaiveCache.img.src = '';
+      phantomGlaiveCache.img = null;
+    }
+    if (phantomGlaiveCache.canvas) {
+      phantomGlaiveCache.canvas.width = 0;
+      phantomGlaiveCache.canvas.height = 0;
+      phantomGlaiveCache.canvas = null;
+    }
+    phantomGlaiveCache = null;
+  }
+
+  for (const canvas of stampCache.values()) {
+    canvas.width = 0;
+    canvas.height = 0;
+  }
+  stampCache.clear();
 }
 
 /**
@@ -377,14 +679,13 @@ export function drawPickupAnimated(
     const pulse = 1 + Math.sin(simTime * 3.6 + p.id) * 0.06;
     const bob = Math.sin(simTime * 2.8 + p.id) * 2.2;
 
-    // Soft grounded shadow pool beneath the Iron-Bound Reliquary
-    const shGrad = ctx.createRadialGradient(sp.x, sp.y + 5, 4, sp.x, sp.y + 5, p.isBossChest ? 34 : 28);
-    shGrad.addColorStop(0, 'rgba(4, 3, 10, 0.65)');
-    shGrad.addColorStop(1, 'rgba(4, 3, 10, 0)');
-    ctx.fillStyle = shGrad;
-    ctx.beginPath();
-    ctx.ellipse(sp.x, sp.y + 5, p.isBossChest ? 34 : 28, p.isBossChest ? 15 : 12, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // Soft grounded shadow pool beneath the Iron-Bound Reliquary (pre-baked stamp, zero per-frame gradient)
+    const shRx = p.isBossChest ? 34 : 28;
+    const shRy = p.isBossChest ? 15 : 12;
+    const chestShadow = getOrBakeStamp('shadow_chest');
+    if (chestShadow) {
+      ctx.drawImage(chestShadow, sp.x - shRx, sp.y + 5 - shRy, shRx * 2, shRy * 2);
+    }
 
     // Subtle atmospheric violet/gold aura behind the reliquary seam
     drawSpriteQuad(
@@ -411,15 +712,16 @@ export function drawPickupAnimated(
       );
     }
 
+    // Crisp dark-ink outlined reliquary label (zero shadowBlur GPU stall)
     ctx.font = '700 10.5px "Cinzel", Georgia, serif';
     ctx.textAlign = 'center';
-    ctx.shadowColor = 'rgba(4, 3, 10, 0.94)';
-    ctx.shadowBlur = 8;
-    ctx.shadowOffsetY = 1.5;
     const lbl = p.isBossChest ? 'Boss Reliquary' : 'Cursed Reliquary';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = 'rgba(4, 3, 10, 0.94)';
+    ctx.strokeText(lbl, sp.x, sp.y + 22);
     ctx.fillStyle = p.isBossChest ? '#FDE68A' : '#E9D5FF';
     ctx.fillText(lbl, sp.x, sp.y + 22);
-    ctx.shadowBlur = 0;
     ctx.restore();
     return;
   }
@@ -428,15 +730,12 @@ export function drawPickupAnimated(
   const cy = sp.y - 9 + bob;
   const scale = vfxWorldToPx / 29;
 
-  // Soft diffused ground shadow (zero sharp edges)
+  // Soft diffused ground shadow (pre-baked stamp, zero per-frame gradient)
   const shR = 9 * scale;
-  const shGrad = ctx.createRadialGradient(sp.x, sp.y + 4, 1, sp.x, sp.y + 4, shR);
-  shGrad.addColorStop(0, 'rgba(4, 3, 9, 0.48)');
-  shGrad.addColorStop(1, 'rgba(4, 3, 9, 0)');
-  ctx.fillStyle = shGrad;
-  ctx.beginPath();
-  ctx.ellipse(sp.x, sp.y + 4, shR, shR * 0.45, 0, 0, Math.PI * 2);
-  ctx.fill();
+  const pickupShadow = getOrBakeStamp('shadow_pickup');
+  if (pickupShadow) {
+    ctx.drawImage(pickupShadow, sp.x - shR, sp.y + 4 - shR * 0.45, shR * 2, shR * 0.9);
+  }
 
   if (p.kind === 'xp') {
     const val = p.value ?? 1;
@@ -445,26 +744,12 @@ export function drawPickupAnimated(
     const pulse = 1 + Math.sin(simTime * 5.2 + p.id) * 0.06;
     const baseSize = (tier === 3 ? 42 : tier === 2 ? 34 : 26) * scale * (p.magnetized ? 1.12 : 1) * pulse;
 
-    // Soft atmospheric ambient halo beneath the painted orb
+    // Soft atmospheric ambient halo beneath the painted orb (pre-baked radial stamp)
     const haloR = baseSize * 0.62;
-    const halo = ctx.createRadialGradient(sp.x, cy, 1, sp.x, cy, haloR);
-    if (tier === 3) {
-      halo.addColorStop(0, 'rgba(251, 191, 36, 0.42)');
-      halo.addColorStop(0.55, 'rgba(192, 132, 252, 0.22)');
-      halo.addColorStop(1, 'rgba(192, 132, 252, 0)');
-    } else if (tier === 2) {
-      halo.addColorStop(0, 'rgba(192, 132, 252, 0.40)');
-      halo.addColorStop(0.55, 'rgba(139, 92, 246, 0.18)');
-      halo.addColorStop(1, 'rgba(139, 92, 246, 0)');
-    } else {
-      halo.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
-      halo.addColorStop(0.55, 'rgba(99, 102, 241, 0.14)');
-      halo.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    const haloStamp = getOrBakeStamp(tier === 3 ? 'xp_tier3' : tier === 2 ? 'xp_tier2' : 'xp_tier1');
+    if (haloStamp) {
+      ctx.drawImage(haloStamp, sp.x - haloR, cy - haloR, haloR * 2, haloR * 2);
     }
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(sp.x, cy, haloR, 0, Math.PI * 2);
-    ctx.fill();
 
     // Painted feathered XP sprite from vfx_plate_pickups
     const drew = drawSpriteQuad(
@@ -478,51 +763,41 @@ export function drawPickupAnimated(
       0.98,
     );
     if (!drew) {
-      // Soft radial-only fallback before image finishes decoding (zero hard strokes)
-      const fb = ctx.createRadialGradient(sp.x, cy, 0, sp.x, cy, baseSize * 0.32);
-      fb.addColorStop(0, '#FFFFFF');
-      fb.addColorStop(0.45, tier === 3 ? '#FBBF24' : tier === 2 ? '#C084FC' : '#38BDF8');
-      fb.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = fb;
-      ctx.beginPath();
-      ctx.arc(sp.x, cy, baseSize * 0.32, 0, Math.PI * 2);
-      ctx.fill();
+      // Soft radial-only fallback before image finishes decoding (pre-baked stamp)
+      const fbR = baseSize * 0.32;
+      const fbStamp = getOrBakeStamp(
+        tier === 3 ? 'fb_xp_tier3' : tier === 2 ? 'fb_xp_tier2' : 'fb_xp_tier1',
+      );
+      if (fbStamp) {
+        ctx.drawImage(fbStamp, sp.x - fbR, cy - fbR, fbR * 2, fbR * 2);
+      }
     }
   } else if (p.kind === 'hp') {
     const pulse = 1 + Math.sin(simTime * 4.4 + p.id) * 0.07;
     const sz = 36 * scale * pulse;
-    const halo = ctx.createRadialGradient(sp.x, cy, 2, sp.x, cy, sz * 0.65);
-    halo.addColorStop(0, 'rgba(244, 63, 94, 0.44)');
-    halo.addColorStop(0.55, 'rgba(225, 29, 72, 0.18)');
-    halo.addColorStop(1, 'rgba(225, 29, 72, 0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(sp.x, cy, sz * 0.65, 0, Math.PI * 2);
-    ctx.fill();
+    const haloR = sz * 0.65;
+    const hpHalo = getOrBakeStamp('hp_halo');
+    if (hpHalo) {
+      ctx.drawImage(hpHalo, sp.x - haloR, cy - haloR, haloR * 2, haloR * 2);
+    }
 
     const drew = drawSpriteQuad(ctx, 'pickups', 3, sp.x - sz * 0.5, cy - sz * 0.5, sz, sz, 0.98);
     if (!drew) {
-      const fb = ctx.createRadialGradient(sp.x, cy, 0, sp.x, cy, sz * 0.35);
-      fb.addColorStop(0, '#FFE4E6');
-      fb.addColorStop(0.5, '#F43F5E');
-      fb.addColorStop(1, 'rgba(225, 29, 72, 0)');
-      ctx.fillStyle = fb;
-      ctx.beginPath();
-      ctx.arc(sp.x, cy, sz * 0.35, 0, Math.PI * 2);
-      ctx.fill();
+      const fbR = sz * 0.35;
+      const fbHp = getOrBakeStamp('fb_hp');
+      if (fbHp) {
+        ctx.drawImage(fbHp, sp.x - fbR, cy - fbR, fbR * 2, fbR * 2);
+      }
     }
   } else {
-    // Mana essence: soft sapphire luminescence
+    // Mana essence: soft sapphire luminescence (pre-baked stamp)
     const pulse = 1 + Math.sin(simTime * 5.0 + p.id) * 0.07;
     const sz = 28 * scale * pulse;
-    const halo = ctx.createRadialGradient(sp.x, cy, 2, sp.x, cy, sz * 0.65);
-    halo.addColorStop(0, 'rgba(56, 189, 248, 0.44)');
-    halo.addColorStop(0.6, 'rgba(37, 99, 235, 0.16)');
-    halo.addColorStop(1, 'rgba(37, 99, 235, 0)');
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(sp.x, cy, sz * 0.65, 0, Math.PI * 2);
-    ctx.fill();
+    const haloR = sz * 0.65;
+    const manaHalo = getOrBakeStamp('mana_halo');
+    if (manaHalo) {
+      ctx.drawImage(manaHalo, sp.x - haloR, cy - haloR, haloR * 2, haloR * 2);
+    }
 
     drawSpriteQuad(ctx, 'pickups', 0, sp.x - sz * 0.5, cy - sz * 0.5, sz, sz, 0.96);
   }
@@ -680,12 +955,23 @@ export function drawProjectileAnimated(
   ctx.save();
   ctx.translate(sp.x, py);
 
-  // Enemy dark-matter abyssal projectile (painted crimson-violet rift core)
+  // Enemy projectile: distinct high-contrast dark-core / hot-crimson-amber danger silhouette
+  // (normal source-over blending so the pitch-black core + fiery rim never wash out under player VFX)
   if (p.fromEnemy) {
     ctx.rotate(ang);
-    const sz = Math.max(22, p.radius * vfxWorldToPx * 2.4);
-    drawSpriteQuad(ctx, 'boosts', 3, -sz * 0.65, -sz * 0.45, sz * 1.35, sz * 0.9, 0.96);
-    drawSpriteQuad(ctx, 'boosts', 2, -sz * 0.25, -sz * 0.28, sz * 0.6, sz * 0.56, 0.52);
+    const pulse = 1 + Math.sin(simTime * 16 + p.id) * 0.08;
+    const sz = Math.max(22, p.radius * vfxWorldToPx * 2.35) * pulse;
+    const auraStamp = getOrBakeStamp('enemy_proj_aura');
+    if (auraStamp) {
+      const auraR = sz * 0.72;
+      ctx.drawImage(auraStamp, -auraR, -auraR, auraR * 2, auraR * 2);
+    }
+    const coreStamp = getOrBakeStamp('enemy_proj_core');
+    if (coreStamp) {
+      const dw = sz * 1.45;
+      const dh = sz * 0.96;
+      ctx.drawImage(coreStamp, -dw * 0.62, -dh * 0.5, dw, dh);
+    }
     ctx.restore();
     return;
   }
@@ -862,16 +1148,12 @@ export function drawPhantomOrbitBlade(
   ctx.save();
   ctx.translate(screenX, screenY - 12);
 
-  // Soft spectral-teal ambient glow underneath the saw-glaive
+  // Soft spectral-teal ambient glow underneath the saw-glaive (pre-baked radial stamp)
   const glowR = sz * 0.58;
-  const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, glowR);
-  glow.addColorStop(0, isResonant ? 'rgba(192, 132, 252, 0.42)' : 'rgba(45, 212, 191, 0.34)');
-  glow.addColorStop(0.6, 'rgba(56, 189, 248, 0.14)');
-  glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
-  ctx.fillStyle = glow;
-  ctx.beginPath();
-  ctx.arc(0, 0, glowR, 0, Math.PI * 2);
-  ctx.fill();
+  const orbitGlow = getOrBakeStamp(isResonant ? 'orbit_resonant' : 'orbit_teal');
+  if (orbitGlow) {
+    ctx.drawImage(orbitGlow, -glowR, -glowR, glowR * 2, glowR * 2);
+  }
 
   if (isResonant) {
     ctx.save();
@@ -1196,18 +1478,17 @@ export function drawVfxAnimated(
     const lanceL = 128 * scale;
     const lanceW = 66 * scale;
 
-    // Dramatic vertical execution pillar flash from the sky
+    // Dramatic vertical execution pillar flash from the sky (pre-baked linear gradient stamp)
     if (prog < 0.52) {
       const beamAlpha = (1 - prog / 0.52) * 0.62;
       const beamW = (22 + (1 - prog) * 14) * scale;
-      const beamGrad = ctx.createLinearGradient(sp.x - beamW * 0.5, sp.y, sp.x + beamW * 0.5, sp.y);
-      beamGrad.addColorStop(0, 'rgba(244, 63, 94, 0)');
-      beamGrad.addColorStop(0.35, `rgba(244, 63, 94, ${beamAlpha})`);
-      beamGrad.addColorStop(0.5, `rgba(254, 226, 226, ${beamAlpha * 1.15})`);
-      beamGrad.addColorStop(0.65, `rgba(244, 63, 94, ${beamAlpha})`);
-      beamGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
-      ctx.fillStyle = beamGrad;
-      ctx.fillRect(sp.x - beamW * 0.5, sp.y - 240 * scale, beamW, 244 * scale);
+      const beamStamp = getOrBakeStamp('spike_beam');
+      if (beamStamp) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, beamAlpha));
+        ctx.drawImage(beamStamp, sp.x - beamW * 0.5, sp.y - 240 * scale, beamW, 244 * scale);
+        ctx.restore();
+      }
     }
 
     ctx.save();

@@ -124,7 +124,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyStats: { physAtk: 2.5 },
     mergePartnerId: 'RunicGreatsword',
     hybridResultId: 'ReaperCleaver',
-    flavor: 'Carved from dark crypt glass; drinks stray voltage on every close strike.',
+    flavor: 'Knapped from dead CRT obsidian; siphons stray carrier voltage on every close-range incision.',
   },
   {
     itemId: 'RunicGreatsword',
@@ -142,7 +142,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyStats: { physAtk: 3.5 },
     mergePartnerId: 'ObsidianDagger',
     hybridResultId: 'ReaperCleaver',
-    flavor: 'Etched with glowing violet glyphs along its iron fuller.',
+    flavor: 'Broadcast-sigil blade whose fuller hums with occult UHF static before every cleaving arc.',
   },
   {
     itemId: 'VioletBattleaxe',
@@ -161,7 +161,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencySkillLevels: 1,
     mergePartnerId: 'GothicCrossbow',
     hybridResultId: 'RailWhipRig',
-    flavor: 'Crescent iron axe whose crescent arcs crackle with chain resonance.',
+    flavor: 'Crescent transmitter axe that tears hijacked signal filaments straight through surrounding foes.',
   },
   {
     itemId: 'AmethystWarMace',
@@ -175,7 +175,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyTargetTag: 'Relic',
     adjacencyDesc: '+3 Phys & +3 Magic ATK per adjacent Relic',
     adjacencyStats: { physAtk: 3, magicAtk: 3 },
-    flavor: 'Spiked obsidian flanged head radiating fractures into nearby armor.',
+    flavor: 'Flanged black-iron emitter tuned to shatter occult shielding with raw sub-bass percussion.',
   },
   {
     itemId: 'VoidCrystalStaff',
@@ -193,7 +193,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyStats: { magicAtk: 3 },
     mergePartnerId: 'RiftScroll',
     hybridResultId: 'VoidCapacitor',
-    flavor: 'Crowned with an uncut violet shard that snaps arc lightning between foes.',
+    flavor: 'Crowned with an uncut violet quartz oscillator that chains dead-channel arcs across targets.',
   },
   {
     itemId: 'ConduitWand',
@@ -209,7 +209,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyTargetTag: 'Scroll',
     adjacencyDesc: '+2.5 Magic ATK per adjacent Scroll',
     adjacencyStats: { magicAtk: 2.5 },
-    flavor: 'Slender wrought-iron focus tuned for crisp, repeating Glitch Bolts.',
+    flavor: 'Slender ferrite tuning rod calibrated to pulse razor-clean Glitch Bolts on every beat.',
   },
   {
     itemId: 'SpectralLongbow',
@@ -227,7 +227,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyStats: { attackSpeed: 4 },
     mergePartnerId: 'CobaltPhial',
     hybridResultId: 'ChronoRelic',
-    flavor: 'Strung with ghostly ether that spins orbital blades tighter around you.',
+    flavor: 'Strung with ghost-signal filament that locks orbiting phantom blades into tighter scanline rings.',
   },
   {
     itemId: 'GothicCrossbow',
@@ -245,7 +245,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyStats: { physAtk: 3 },
     mergePartnerId: 'VioletBattleaxe',
     hybridResultId: 'RailWhipRig',
-    flavor: 'Heavy iron prod firing piercing tungsten bolts straight through crypt ranks.',
+    flavor: 'Coil-wound gothic prod driving tungsten grounding rivets straight through corrupted broadcast ranks.',
   },
   {
     itemId: 'SentinelHelm',
@@ -259,7 +259,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyTargetTag: 'Weapon',
     adjacencyDesc: '+3% Attack Speed per adjacent Weapon',
     adjacencyStats: { attackSpeed: 3 },
-    flavor: 'Slitted steel helm with faint violet visor runes for sharp footing.',
+    flavor: 'Slitted steel visor etched with cathode tracking reticles to cut through returning static fog.',
   },
   {
     itemId: 'ObsidianChestplate',
@@ -272,7 +272,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     baseStats: { maxHp: 34, resistance: 6 },
     mergePartnerId: 'RunicKiteShield',
     hybridResultId: 'AegisChassis',
-    flavor: 'Ribbed obsidian-iron breastplate inlaid with glowing ward channels.',
+    flavor: 'Ribbed obsidian-iron chassis inlaid with occult Faraday channels that ground hostile surges.',
   },
   {
     itemId: 'IronPauldrons',
@@ -286,7 +286,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyTargetTag: 'Phial',
     adjacencyDesc: '+3 Phys ATK per adjacent Phial',
     adjacencyStats: { physAtk: 3 },
-    flavor: 'Forged iron shoulder guards riveted for relentless forward pressure.',
+    flavor: 'Riveted broadcast-tower iron bolted for brutal shock-absorption under heavy signal swarms.',
   },
   {
     itemId: 'RunicKiteShield',
@@ -302,7 +302,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyStats: { resistance: 3 },
     mergePartnerId: 'ObsidianChestplate',
     hybridResultId: 'AegisChassis',
-    flavor: 'Tall iron shield etched with protective ward spirals.',
+    flavor: 'Tall iron baffle engraved with phase-canceling sigils that deflect cursed telemetry back into MP.',
   },
   {
     itemId: 'CrimsonPhial',
@@ -316,7 +316,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyTargetTag: 'Armor',
     adjacencyDesc: '+2.5 Phys ATK per adjacent Armor',
     adjacencyStats: { physAtk: 2.5 },
-    flavor: 'Stoppered alchemical glass brimming with warm ruby restoration draft.',
+    flavor: 'Pressurized blood-ampoule salvaged from a glitched triage cart; hums with warm crimson pulse.',
   },
   {
     itemId: 'CobaltPhial',
@@ -332,7 +332,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyStats: { mpRegen: 0.4 },
     mergePartnerId: 'SpectralLongbow',
     hybridResultId: 'ChronoRelic',
-    flavor: 'Luminescent azure elixir that refills casting reserves mid-barrage.',
+    flavor: 'Phosphorescent liquid coolant that recharges occult casting capacitors mid-transmission.',
   },
   {
     itemId: 'EmeraldVenomPhial',
@@ -350,7 +350,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyStats: { magicAtk: 2.5 },
     mergePartnerId: 'LichPhylactery',
     hybridResultId: 'BlightReactor',
-    flavor: 'Pressurized emerald toxin distilled from Archive 02 mist.',
+    flavor: 'Pressurized phosphor-green toxin distilled from Archive 02 quarantine fog.',
   },
   {
     itemId: 'IdentifyScroll',
@@ -366,7 +366,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyStats: { magicAtk: 2.5, mpRegen: 0.25 },
     mergePartnerId: 'VoidCrystalCore',
     hybridResultId: 'OverclockCell',
-    flavor: 'Wax-sealed parchment inked with an hourglass rune of sharp foresight.',
+    flavor: 'Wax-sealed diagnostic parchment stamped with an occult checksum glyph that exposes weak points.',
   },
   {
     itemId: 'RiftScroll',
@@ -384,7 +384,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyStats: { mpRegen: 0.35 },
     mergePartnerId: 'VoidCrystalStaff',
     hybridResultId: 'VoidCapacitor',
-    flavor: 'Unfurls into violet spatial folds that widen every shockwave.',
+    flavor: 'Unfurls into violet scanline folds that stretch every shockwave across fractured bandwidth.',
   },
   {
     itemId: 'NecroGrimoire',
@@ -399,7 +399,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyTargetTag: 'Phial',
     adjacencyDesc: '+4% CDR per adjacent Phial · Links unlock +1/+2 All Magic',
     adjacencyStats: { cooldownReduction: 4 },
-    flavor: 'Leather-bound codex that awakens +All Magic ranks when linked to adjacent relics.',
+    flavor: 'Hex-bound broadcast manual that awakens +All Magic ranks when wired to adjacent relics.',
   },
   {
     itemId: 'GildedCryptKey',
@@ -413,7 +413,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyTargetTag: 'Relic',
     adjacencyDesc: '+5% Boost Power per adjacent Relic',
     adjacencyStats: { boostPower: 5 },
-    flavor: 'Ornate brass key unlocking hidden charge reservoirs in your Active Boost.',
+    flavor: 'Brass override key tuned to unlock forbidden voltage reservoirs inside your Active Boost.',
   },
   {
     itemId: 'LichPhylactery',
@@ -431,7 +431,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyStats: { magicAtk: 3.5 },
     mergePartnerId: 'EmeraldVenomPhial',
     hybridResultId: 'BlightReactor',
-    flavor: 'Iron-bound reliquary humming with trapped ember spirits.',
+    flavor: 'Iron-bound vacuum reliquary trapping a burnt-out cathode spirit that superheats every hex.',
   },
   {
     itemId: 'VoidCrystalCore',
@@ -447,7 +447,7 @@ export const BACKPACK_ITEMS: BackpackItemDef[] = [
     adjacencyStats: { magicAtk: 3 },
     mergePartnerId: 'IdentifyScroll',
     hybridResultId: 'OverclockCell',
-    flavor: 'Floating obsidian-amethyst prism pulsing in lockstep with the crypt.',
+    flavor: 'Floating obsidian-amethyst transceiver pulsing in dead-lock with the archive soundtrack.',
   },
 
   // === 7 HYBRID FORGE ARTIFACTS ===
@@ -970,6 +970,8 @@ export const STAT_AFFIX_POOL: AffixTemplate[] = [
 
 export interface RecipeBlueprintPreview {
   def: BackpackItemDef;
+  previewItemLevel: number;
+  maxSkillCap: number;
   cellSpanLabel: string;
   guaranteedBaseStats: Array<{
     statKey: AffixStatKey;
@@ -1001,13 +1003,33 @@ export interface RecipeBlueprintPreview {
   }>;
 }
 
+export function getStatAffixDecimals(statKey?: AffixStatKey, fallbackValue?: number): number {
+  if (statKey) {
+    const tpl = STAT_AFFIX_POOL.find((t) => t.statKey === statKey);
+    if (tpl) return tpl.decimals ?? 0;
+  }
+  if (typeof fallbackValue === 'number' && !Number.isInteger(fallbackValue)) {
+    return 1;
+  }
+  return 0;
+}
+
+export function getAffixHybridMultiplier(def: Pick<BackpackItemDef, 'isHybridOnly'>): number {
+  return def.isHybridOnly ? 1.12 : 1;
+}
+
 export function getRecipeBlueprintPreview(
   itemId: string,
   previewRarity: RarityTier = 'Epic',
   previewTier = 1,
+  characterLevel = 1,
 ): RecipeBlueprintPreview | null {
   const def = ITEM_DEF_MAP[itemId];
   if (!def) return null;
+
+  const previewItemLevel = Math.max(1, Math.round(characterLevel || 1));
+  const iLvMult = getItemLevelStatMultiplier(previewItemLevel);
+  const maxSkillCap = getItemLevelMaxSkillBonus(previewItemLevel);
 
   let maxX = 0;
   let maxY = 0;
@@ -1024,12 +1046,20 @@ export function getRecipeBlueprintPreview(
   ).map(([statKey, raw]) => {
     const meta = STAT_DISPLAY_LABELS[statKey];
     const decimals = Number.isInteger(raw) ? 0 : 1;
+    const t1Val =
+      statKey === 'resistance'
+        ? raw * Math.min(1.5, iLvMult)
+        : raw * t1Mult * iLvMult;
+    const t5Val =
+      statKey === 'resistance'
+        ? raw * Math.pow(1.14, 4) * Math.min(1.5, iLvMult)
+        : raw * t5Mult * iLvMult;
     return {
       statKey,
       label: meta?.label ?? statKey,
       isPercent: meta?.isPercent,
-      tier1Value: Number((raw * t1Mult).toFixed(decimals)),
-      tier5Value: Number((raw * t5Mult).toFixed(1)),
+      tier1Value: Number(t1Val.toFixed(decimals)),
+      tier5Value: Number(t5Val.toFixed(1)),
     };
   });
 
@@ -1038,16 +1068,24 @@ export function getRecipeBlueprintPreview(
       ? {
           label: CORE_SKILLS[def.skillBonusId].name,
           tier1Level: def.baseSkillLevels,
-          tier5Level: def.baseSkillLevels + 1,
+          // Matches BackpackEngine: Tier III grants +1, Tier V grants +2 skill levels
+          tier5Level: def.baseSkillLevels + 2,
         }
       : undefined;
 
   const allMagicBonus = def.allMagicSkillBonus
-    ? { tier1Level: 1, tier5Level: 2 }
+    ? {
+        tier1Level: 1,
+        tier5Level: 2,
+      }
     : undefined;
 
   const rMeta = RARITY_META[previewRarity];
-  const scale = rMeta.rollMult * getTierMultiplier(previewTier);
+  const scale =
+    rMeta.rollMult *
+    getTierMultiplier(previewTier) *
+    iLvMult *
+    getAffixHybridMultiplier(def);
   const affixSlotsLabel =
     rMeta.affixMin === rMeta.affixMax
       ? `${rMeta.affixMax} RNG Affixes`
@@ -1055,7 +1093,9 @@ export function getRecipeBlueprintPreview(
 
   const skillAffixChanceLabel =
     previewRarity === 'Mythic'
-      ? '100% (+1–2 Skill Lv)'
+      ? maxSkillCap >= 2
+        ? '100% (+1–2 Skill Lv)'
+        : '100% (+1 Skill Lv)'
       : previewRarity === 'Legendary'
         ? '100% (+1 Skill Lv)'
         : previewRarity === 'Epic'
@@ -1073,16 +1113,22 @@ export function getRecipeBlueprintPreview(
     ? `Focused on ${CORE_SKILLS[targetSkillId].name}`
     : 'Random Core Skill';
 
-  const possibleStatAffixes = STAT_AFFIX_POOL.map((tpl) => ({
-    statKey: tpl.statKey,
-    label: tpl.label,
-    minRoll: Number((tpl.baseMin * scale).toFixed(tpl.decimals ?? 0)),
-    maxRoll: Number((tpl.baseMax * scale).toFixed(tpl.decimals ?? 0)),
-    isPercent: tpl.isPercent,
-  }));
+  const possibleStatAffixes = STAT_AFFIX_POOL.map((tpl) => {
+    const decimals = tpl.decimals ?? 0;
+    const minFloor = decimals > 0 ? Number((1 / Math.pow(10, decimals)).toFixed(decimals)) : 1;
+    return {
+      statKey: tpl.statKey,
+      label: tpl.label,
+      minRoll: Math.max(minFloor, Number((tpl.baseMin * scale).toFixed(decimals))),
+      maxRoll: Math.max(minFloor, Number((tpl.baseMax * scale).toFixed(decimals))),
+      isPercent: tpl.isPercent,
+    };
+  });
 
   return {
     def,
+    previewItemLevel,
+    maxSkillCap,
     cellSpanLabel,
     guaranteedBaseStats,
     guaranteedSkillBonus,
@@ -1155,7 +1201,11 @@ export function rollAffixesForItem(
     Math.floor(Math.random() * (meta.affixMax - meta.affixMin + 1));
   if (count <= 0) return [];
 
-  const scale = meta.rollMult * getTierMultiplier(tier) * getItemLevelStatMultiplier(itemLevel);
+  const scale =
+    meta.rollMult *
+    getTierMultiplier(tier) *
+    getItemLevelStatMultiplier(itemLevel) *
+    getAffixHybridMultiplier(def);
   const maxSkillCap = getItemLevelMaxSkillBonus(itemLevel);
   const usedKeys = new Set<string>();
   const result: RolledAffix[] = [];
@@ -1194,16 +1244,18 @@ export function rollAffixesForItem(
     if (usedKeys.has(tpl.statKey)) continue;
     usedKeys.add(tpl.statKey);
 
-    const minRoll = Number((tpl.baseMin * scale).toFixed(tpl.decimals ?? 0));
-    const maxRoll = Number((tpl.baseMax * scale).toFixed(tpl.decimals ?? 0));
+    const decimals = tpl.decimals ?? 0;
+    const minFloor = decimals > 0 ? Number((1 / Math.pow(10, decimals)).toFixed(decimals)) : 1;
+    const minRoll = Math.max(minFloor, Number((tpl.baseMin * scale).toFixed(decimals)));
+    const maxRoll = Math.max(minRoll, Number((tpl.baseMax * scale).toFixed(decimals)));
     const raw = minRoll + Math.random() * (maxRoll - minRoll);
-    const val = Number(raw.toFixed(tpl.decimals ?? 0));
+    const val = Number(raw.toFixed(decimals));
 
     result.push({
       id: `${tpl.id}_${result.length}`,
       label: tpl.label,
       statKey: tpl.statKey,
-      value: Math.max(tpl.decimals ? 0.1 : 1, val),
+      value: Math.max(minFloor, val),
       isPercent: tpl.isPercent,
       minRoll,
       maxRoll,
@@ -1312,12 +1364,16 @@ export function amplifyAffixesForMerge(
         return { ...af, value: boosted, maxRoll: Math.max(af.maxRoll, boosted) };
       }
       const mult = 1.12;
-      const decimals = Number.isInteger(af.value) ? 0 : 2;
+      const decimals = getStatAffixDecimals(af.statKey, af.value);
+      const minFloor = decimals > 0 ? Number((1 / Math.pow(10, decimals)).toFixed(decimals)) : 1;
+      const nextMin = Math.max(minFloor, Number((af.minRoll * mult).toFixed(decimals)));
+      const nextMax = Math.max(nextMin, Number((af.maxRoll * mult).toFixed(decimals)));
+      const nextVal = Math.max(minFloor, Number((af.value * mult).toFixed(decimals)));
       return {
         ...af,
-        value: Number((af.value * mult).toFixed(decimals)),
-        minRoll: Number((af.minRoll * mult).toFixed(decimals)),
-        maxRoll: Number((af.maxRoll * mult).toFixed(decimals)),
+        value: nextVal,
+        minRoll: nextMin,
+        maxRoll: nextMax,
       };
     });
 

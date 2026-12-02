@@ -39,6 +39,9 @@ export class AudioConductor {
   private currentTrack: TrackLevelDef | null = null;
   private fallbackClock = 0;
   private isPaused = false;
+  private autoplayBlocked = false;
+  private audioLoadFailed = false;
+  private gestureUnlockHandler: (() => void) | null = null;
   private lastSfxTime: Record<string, number> = {};
   private xpChainIndex = 0;
   private lastXpMs = 0;
@@ -211,20 +214,96 @@ export class AudioConductor {
     osc.stop(t0 + opts.dur + 0.02);
   }
 
+  private attachGestureUnlock(): void {
+    if (typeof window === 'undefined' || this.gestureUnlockHandler) return;
+    const handler = () => {
+      this.retryBlockedPlayback();
+    };
+    this.gestureUnlockHandler = handler;
+    window.addEventListener('pointerdown', handler, { passive: true });
+    window.addEventListener('touchstart', handler, { passive: true });
+    window.addEventListener('keydown', handler, { passive: true });
+  }
+
+  private detachGestureUnlock(): void {
+    if (typeof window === 'undefined' || !this.gestureUnlockHandler) return;
+    window.removeEventListener('pointerdown', this.gestureUnlockHandler);
+    window.removeEventListener('touchstart', this.gestureUnlockHandler);
+    window.removeEventListener('keydown', this.gestureUnlockHandler);
+    this.gestureUnlockHandler = null;
+  }
+
+  public retryBlockedPlayback(): void {
+    if (this.ctx && this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    if (!this.autoplayBlocked || this.isPaused || this.audioLoadFailed || !this.audioEl) {
+      if (!this.autoplayBlocked) this.detachGestureUnlock();
+      return;
+    }
+    const el = this.audioEl;
+    if (el.paused) {
+      // Align playhead to fallbackClock when unblocking mid-track so beat sync stays tight
+      const dur =
+        Number.isFinite(el.duration) && el.duration > 10
+          ? el.duration
+          : this.currentTrack?.durationSec ?? 98;
+      if (this.fallbackClock > 0.25 && el.readyState >= 1) {
+        try {
+          el.currentTime = this.fallbackClock % dur;
+        } catch {
+          // Ignore seek errors before metadata is ready
+        }
+      }
+      el.play()
+        .then(() => {
+          this.autoplayBlocked = false;
+          this.detachGestureUnlock();
+        })
+        .catch(() => {
+          // Still blocked; keep gesture listener attached for next interaction
+        });
+    } else {
+      this.autoplayBlocked = false;
+      this.detachGestureUnlock();
+    }
+  }
+
   startTrack(track: TrackLevelDef): void {
     this.stopTrack();
     this.currentTrack = track;
     this.fallbackClock = 0;
     this.isPaused = false;
+    this.autoplayBlocked = false;
+    this.audioLoadFailed = false;
 
     const el = new Audio(track.audioUrl);
     el.loop = true;
     el.preload = 'auto';
     el.volume = Math.max(0, Math.min(1, this.masterVol * this.musicVol));
+    el.onerror = () => {
+      // Fail safe to deterministic fallback clock without unhandled media errors
+      if (this.audioEl === el) {
+        this.audioLoadFailed = true;
+        this.autoplayBlocked = false;
+        this.detachGestureUnlock();
+      }
+    };
     this.audioEl = el;
-    el.play().catch(() => {
-      // Browser autoplay restriction; fallback clock continues cleanly until user interacts
-    });
+    el.play()
+      .then(() => {
+        if (this.audioEl === el) {
+          this.autoplayBlocked = false;
+          this.detachGestureUnlock();
+        }
+      })
+      .catch(() => {
+        // Browser autoplay restriction; fallback clock continues cleanly and retries on next user gesture
+        if (this.audioEl === el && !this.audioLoadFailed) {
+          this.autoplayBlocked = true;
+          this.attachGestureUnlock();
+        }
+      });
   }
 
   pauseTrack(): void {
@@ -236,22 +315,48 @@ export class AudioConductor {
 
   resumeTrack(): void {
     this.isPaused = false;
-    if (this.audioEl && this.audioEl.paused) {
-      this.audioEl.play().catch(() => {});
+    if (this.audioEl && !this.audioLoadFailed && this.audioEl.paused) {
+      this.audioEl
+        .play()
+        .then(() => {
+          this.autoplayBlocked = false;
+          this.detachGestureUnlock();
+        })
+        .catch(() => {
+          this.autoplayBlocked = true;
+          this.attachGestureUnlock();
+        });
     }
   }
 
   restartForEncore(): void {
     this.isPaused = false;
     this.fallbackClock = 0;
-    if (this.audioEl) {
-      this.audioEl.currentTime = 0;
-      this.audioEl.play().catch(() => {});
+    if (this.audioEl && !this.audioLoadFailed) {
+      try {
+        this.audioEl.currentTime = 0;
+      } catch {
+        // Ignore seek error if metadata not ready
+      }
+      this.audioEl
+        .play()
+        .then(() => {
+          this.autoplayBlocked = false;
+          this.detachGestureUnlock();
+        })
+        .catch(() => {
+          this.autoplayBlocked = true;
+          this.attachGestureUnlock();
+        });
     }
   }
 
   stopTrack(): void {
+    this.detachGestureUnlock();
+    this.autoplayBlocked = false;
+    this.audioLoadFailed = false;
     if (this.audioEl) {
+      this.audioEl.onerror = null;
       this.audioEl.pause();
       this.audioEl.src = '';
       this.audioEl = null;
@@ -285,11 +390,17 @@ export class AudioConductor {
 
   getTrackTime(): { time: number; duration: number } {
     const duration =
-      this.audioEl && Number.isFinite(this.audioEl.duration) && this.audioEl.duration > 10
+      this.audioEl && !this.audioLoadFailed && Number.isFinite(this.audioEl.duration) && this.audioEl.duration > 10
         ? this.audioEl.duration
         : this.currentTrack?.durationSec ?? 98;
 
-    if (this.audioEl && !this.audioEl.paused && this.audioEl.currentTime > 0.05) {
+    if (
+      this.audioEl &&
+      !this.audioLoadFailed &&
+      !this.audioEl.paused &&
+      (this.audioEl.readyState >= 2 || this.audioEl.currentTime > 0.05)
+    ) {
+      this.fallbackClock = this.audioEl.currentTime;
       return { time: this.audioEl.currentTime, duration };
     }
     return { time: this.fallbackClock % duration, duration };

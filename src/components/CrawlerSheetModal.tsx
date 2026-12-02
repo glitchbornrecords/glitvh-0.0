@@ -29,6 +29,7 @@ import {
   RarityTier,
   RiskContractId,
   SkillTreeNodeDef,
+  TacticalAbilityId,
 } from '../data/types';
 import { TRACK_CATALOG } from '../data/tracks';
 import {
@@ -52,12 +53,19 @@ import {
   countUnclaimedBestiary,
   countUnclaimedBounties,
   countUnclaimedFoeRewards,
+  countUnclaimedRotatingBounties,
   countUnclaimedTacticalTasks,
   getBestiaryLevelReward,
   getEnemyBestiaryMilestones,
+  getRotatingBountyProgress,
   GLITCH_BOUNTIES,
   isTacticalAbilityUnlocked,
+  loadRotatingBounties,
   ProgressionReward,
+  rollRotatingBounties,
+  ROTATING_BOUNTY_REFRESH_COST,
+  RotatingBountyInstance,
+  saveRotatingBounties,
   TACTICAL_ABILITIES,
   TACTICAL_MASTERY_TASKS,
 } from '../data/glitchLore';
@@ -67,7 +75,6 @@ import {
   HYBRID_RECIPES,
   ITEM_DEF_MAP,
   MYTHIC_POWERS,
-  rollAffixesForItem,
   rollGlitchRelicDrop,
   UNLOCKABLE_REWARD_ITEMS,
 } from '../data/items';
@@ -75,12 +82,16 @@ import {
   computeContractModifiers,
   computeTrackMasteryRank,
   countUnclaimedTrackMastery,
+  getInfuseItemLevelCost,
   getReforgeShardCost,
   getRequiredStackIds,
   getTrackMasteryMilestones,
   getTrackMasteryRecord,
   getUnlockedContractTier,
   getUnlockedRiskTier,
+  IMBUE_RARITY_SHARD_COST,
+  imbueItemRarity,
+  infuseItemLevel,
   isContractUnlocked,
   rerollAffixesWithLock,
   RISK_CONTRACTS,
@@ -136,14 +147,7 @@ const RISK_TIERS = [
   { tier: 3, label: 'Risk 3 · Glitchborn', detail: '1.75x XP · Peak Mythics · +96% HP' },
 ];
 
-const UPGRADE_COST: Record<RarityTier, number> = {
-  Common: 45,
-  Uncommon: 75,
-  Rare: 120,
-  Epic: 195,
-  Legendary: 0,
-  Mythic: 0,
-};
+const UPGRADE_COST: Record<RarityTier, number> = IMBUE_RARITY_SHARD_COST;
 
 const PANEL_META: Record<
   GothicPanelId,
@@ -259,6 +263,9 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
   const [portalSubTab, setPortalSubTab] = useState<'tracks' | 'contracts'>('tracks');
   const [forgeFeedback, setForgeFeedback] = useState<string | null>(null);
   const [claimBanner, setClaimBanner] = useState<string | null>(null);
+  const [rotatingBounties, setRotatingBounties] = useState<RotatingBountyInstance[]>(() =>
+    loadRotatingBounties(profile),
+  );
 
   const shards = profile.salvageShards ?? 0;
   const claimedBounties = useMemo(
@@ -278,9 +285,16 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
     () => new Set(profile.unlockedRewardItems ?? []),
     [profile.unlockedRewardItems],
   );
-  const unlockedAbilitiesSet = useMemo(
-    () => new Set(profile.unlockedTacticalAbilities ?? []),
-    [profile.unlockedTacticalAbilities],
+  const unlockedExclusiveWeaponsCount = useMemo(
+    () => UNLOCKABLE_REWARD_ITEMS.filter((def) => unlockedItemsSet.has(def.itemId)).length,
+    [unlockedItemsSet],
+  );
+  const activeTacticalAbilitiesCount = useMemo(
+    () =>
+      (Object.keys(TACTICAL_ABILITIES) as TacticalAbilityId[]).filter((id) =>
+        isTacticalAbilityUnlocked(profile, id),
+      ).length,
+    [profile],
   );
 
   const gridDim = useMemo(
@@ -350,6 +364,8 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
       : GLITCH_BOUNTIES.filter((b) => b.category === bountyCategory);
 
   const unclaimedBountiesCount = countUnclaimedBounties(profile);
+  const unclaimedRotatingCount = countUnclaimedRotatingBounties(profile, rotatingBounties);
+  const totalUnclaimedBounties = unclaimedBountiesCount + unclaimedRotatingCount;
   const unclaimedBestiaryCount = countUnclaimedBestiary(profile);
   const unclaimedFoeRewardsCount = countUnclaimedFoeRewards(profile);
   const unclaimedAchievementsCount = countUnclaimedAchievements(profile);
@@ -376,7 +392,7 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
     {
       id: 'bounties',
       label: 'Bounties',
-      count: unclaimedBountiesCount > 0 ? `+${unclaimedBountiesCount}` : undefined,
+      count: totalUnclaimedBounties > 0 ? `+${totalUnclaimedBounties}` : undefined,
     },
     {
       id: 'portal',
@@ -534,22 +550,35 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
   const handleUpgradeRarity = () => {
     if (!forgeTarget) return;
     const curIdx = RARITY_ORDER.indexOf(forgeTarget.item.rarity);
-    if (curIdx < 0 || curIdx >= 4) return;
+    if (curIdx < 0 || curIdx >= RARITY_ORDER.length - 1) return;
     const cost = UPGRADE_COST[forgeTarget.item.rarity];
-    if (shards < cost) return;
+    if (cost <= 0 || shards < cost) return;
     const nextRarity = RARITY_ORDER[curIdx + 1];
     const def = ITEM_DEF_MAP[forgeTarget.item.itemId];
     if (!def) return;
-    const newAffixes = rollAffixesForItem(
-      def,
-      nextRarity,
-      forgeTarget.item.tier,
-      getItemLevel(forgeTarget.item),
-    );
+    const imbued = imbueItemRarity(def, forgeTarget.item, nextRarity);
     replaceItemInProfile(
-      { ...forgeTarget.item, rarity: nextRarity, affixes: newAffixes },
+      imbued,
       cost,
-      `Imbued ${def.displayName} → ${nextRarity}!`,
+      `Imbued ${def.displayName} → ${nextRarity} (all existing affixes preserved · -${cost} Shards)!`,
+    );
+  };
+
+  const handleInfuseItemLevel = () => {
+    if (!forgeTarget) return;
+    const def = ITEM_DEF_MAP[forgeTarget.item.itemId];
+    if (!def) return;
+    const curLv = getItemLevel(forgeTarget.item);
+    const maxTarget = Math.max(1, profile.overallLevel);
+    if (curLv >= maxTarget) return;
+    const nextLv = Math.min(maxTarget, curLv + 1);
+    const { cost } = getInfuseItemLevelCost(forgeTarget.item, nextLv);
+    if (cost <= 0 || shards < cost) return;
+    const infused = infuseItemLevel(forgeTarget.item, nextLv);
+    replaceItemInProfile(
+      infused,
+      cost,
+      `Infused ${def.displayName} → iLv ${nextLv} (-${cost} Shards)!`,
     );
   };
 
@@ -559,7 +588,7 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
     const rolled = rollGlitchRelicDrop(
       profile.selectedRiskTier,
       profile.skillTreeRanks['drop_luck'] ?? 0,
-      false,
+      true,
       1,
       undefined,
       profile.unlockedRewardItems ?? [],
@@ -575,6 +604,44 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
     onPlayMergeSfx();
     setForgeFeedback(
       `Forged ${rolled.rarity} iLv ${getItemLevel(rolled)} ${ITEM_DEF_MAP[rolled.itemId]?.displayName ?? 'Relic'} → Stash!`,
+    );
+  };
+
+  const handleClaimRotatingBounty = (bounty: RotatingBountyInstance) => {
+    if (bounty.claimed) return;
+    const prog = getRotatingBountyProgress(profile, bounty);
+    if (!prog.done) return;
+    const nextList = rotatingBounties.map((b) =>
+      b.uid === bounty.uid ? { ...b, claimed: true } : b,
+    );
+    setRotatingBounties(nextList);
+    saveRotatingBounties(nextList);
+    const shardGain = bounty.reward.shards ?? 0;
+    const bestiaryXpGain = bounty.reward.bestiaryXp ?? 0;
+    onUpdateProfile({
+      ...profile,
+      salvageShards: (profile.salvageShards ?? 0) + shardGain,
+      bestiaryBonusXp: (profile.bestiaryBonusXp ?? 0) + bestiaryXpGain,
+    });
+    onPlayMergeSfx();
+    setClaimBanner(`Claimed Rotating Contract "${bounty.title}" · ${bounty.reward.summary}!`);
+  };
+
+  const handleRefreshRotatingBounties = () => {
+    if (shards < ROTATING_BOUNTY_REFRESH_COST) return;
+    const nextList = rollRotatingBounties(
+      profile,
+      rotatingBounties.map((b) => b.templateId),
+    );
+    setRotatingBounties(nextList);
+    saveRotatingBounties(nextList);
+    onUpdateProfile({
+      ...profile,
+      salvageShards: Math.max(0, shards - ROTATING_BOUNTY_REFRESH_COST),
+    });
+    onPlayMergeSfx();
+    setClaimBanner(
+      `Refreshed 3 Rotating Contracts (-${ROTATING_BOUNTY_REFRESH_COST} Shards)!`,
     );
   };
 
@@ -995,11 +1062,14 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                       const def = ITEM_DEF_MAP[forgeTarget.item.itemId];
                       const rMeta = RARITY_META[forgeTarget.item.rarity];
                       const curIdx = RARITY_ORDER.indexOf(forgeTarget.item.rarity);
-                      const canUpgrade = curIdx >= 0 && curIdx < 4;
+                      const canUpgrade = curIdx >= 0 && curIdx < RARITY_ORDER.length - 1;
                       const upgCost = UPGRADE_COST[forgeTarget.item.rarity];
                       const nextRarity = canUpgrade ? RARITY_ORDER[curIdx + 1] : null;
                       const targetLv = getItemLevel(forgeTarget.item);
                       const targetOverLevel = targetLv > profile.overallLevel;
+                      const canInfuseLv = targetLv < profile.overallLevel;
+                      const infuseNextLv = Math.min(profile.overallLevel, targetLv + 1);
+                      const infuseInfo = getInfuseItemLevelCost(forgeTarget.item, infuseNextLv);
                       if (!def) return null;
                       return (
                         <div
@@ -1133,20 +1203,37 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
 
                                 <button
                                   type="button"
-                                  disabled={!canUpgrade || shards < upgCost}
+                                  disabled={!canUpgrade || upgCost <= 0 || shards < upgCost}
                                   onClick={handleUpgradeRarity}
                                   className={`flex min-h-[42px] items-center justify-center gap-1.5 text-xs font-bold cursor-pointer ${
-                                    canUpgrade && shards >= upgCost
+                                    canUpgrade && upgCost > 0 && shards >= upgCost
                                       ? 'stone-button-primary text-white'
                                       : 'stone-button text-[#A39AB8] opacity-50'
                                   }`}
                                 >
                                   <ArrowUpCircle className="h-3.5 w-3.5" />
-                                  {nextRarity ? `→ ${nextRarity} (${upgCost})` : 'Peak Tier'}
+                                  {nextRarity ? `Imbue → ${nextRarity} (${upgCost})` : 'Peak Mythic'}
                                 </button>
                               </div>
                             );
                           })()}
+
+                          {/* Infuse Item Level Shard Sink (Raises iLv toward Character Level & scales affixes) */}
+                          <button
+                            type="button"
+                            disabled={!canInfuseLv || infuseInfo.cost <= 0 || shards < infuseInfo.cost}
+                            onClick={handleInfuseItemLevel}
+                            className={`flex min-h-[40px] w-full items-center justify-center gap-1.5 text-xs font-bold cursor-pointer ${
+                              canInfuseLv && infuseInfo.cost > 0 && shards >= infuseInfo.cost
+                                ? 'stone-button-primary text-white'
+                                : 'stone-button text-[#A39AB8] opacity-55'
+                            }`}
+                          >
+                            <Zap className="h-3.5 w-3.5 text-[#38BDF8]" />
+                            {canInfuseLv
+                              ? `Infuse iLv ${targetLv} → ${infuseNextLv} (${infuseInfo.cost} Shards · Cap Lv ${profile.overallLevel})`
+                              : `At Character Cap · iLv ${targetLv} / Lv ${profile.overallLevel}`}
+                          </button>
 
                           {/* Individual Relic Salvage (atomic Stash commit, equipped loadout protected) */}
                           {(() => {
@@ -1410,7 +1497,12 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                         </button>
                       </div>
 
-                      {isOpen && <RecipeBlueprintDetails itemId={recipe.resultId} />}
+                      {isOpen && (
+                        <RecipeBlueprintDetails
+                          itemId={recipe.resultId}
+                          characterLevel={profile.overallLevel}
+                        />
+                      )}
                     </div>
                   );
                 })}
@@ -1902,7 +1994,7 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                   <div className="mb-1.5 flex items-center justify-between gap-1.5">
                     <span className="flex items-center gap-1.5 font-display text-[11px] font-bold text-[#38BDF8]">
                       <Zap className="h-3.5 w-3.5" />
-                      Combat Abilities ({unlockedAbilitiesSet.size}/4 Active)
+                      Combat Abilities ({activeTacticalAbilitiesCount}/{Object.keys(TACTICAL_ABILITIES).length} Active)
                     </span>
                     <span className="text-[10px] text-[#9B95B0]">Inactive until unlocked & claimed</span>
                   </div>
@@ -1959,7 +2051,7 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                   <div className="mb-1.5 flex items-center justify-between gap-1.5">
                     <span className="flex items-center gap-1.5 font-display text-[11px] font-bold text-[#F59E0B]">
                       <Gift className="h-3.5 w-3.5" />
-                      Exclusive Weapons ({unlockedItemsSet.size}/{UNLOCKABLE_REWARD_ITEMS.length})
+                      Exclusive Weapons ({unlockedExclusiveWeaponsCount}/{UNLOCKABLE_REWARD_ITEMS.length})
                     </span>
                     <span className="text-[10px] text-[#9B95B0]">Locked out of loot until claimed</span>
                   </div>
@@ -2103,6 +2195,98 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
             )}
 
             <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pr-0.5">
+              {/* 3 ROTATING / SHARD-REFRESHABLE BROADCAST CONTRACTS */}
+              <div className="stone-card space-y-2 p-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5 font-display text-xs font-bold text-[#F59E0B]">
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      Rotating Broadcast Contracts (3 Active)
+                    </div>
+                    <p className="text-[10px] text-[#9B95B0]">
+                      Endless shard &amp; Bestiary XP contracts — refresh anytime for {ROTATING_BOUNTY_REFRESH_COST} Shards.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={shards < ROTATING_BOUNTY_REFRESH_COST}
+                    onClick={handleRefreshRotatingBounties}
+                    className={`flex min-h-[34px] shrink-0 items-center gap-1 px-2.5 text-[11px] font-extrabold cursor-pointer ${
+                      shards >= ROTATING_BOUNTY_REFRESH_COST
+                        ? 'stone-button-primary text-white'
+                        : 'stone-button text-[#8E86A8] opacity-50'
+                    }`}
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                    Refresh ({ROTATING_BOUNTY_REFRESH_COST} Sh)
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  {rotatingBounties.map((rb) => {
+                    const prog = getRotatingBountyProgress(profile, rb);
+                    return (
+                      <div
+                        key={rb.uid}
+                        className="rounded-xl px-2.5 py-2"
+                        style={{
+                          background: rb.claimed
+                            ? 'radial-gradient(ellipse at 0% 50%, rgba(74, 222, 128, 0.12), rgba(11,9,20,0.92) 72%)'
+                            : prog.done
+                              ? 'radial-gradient(ellipse at 0% 50%, rgba(251, 191, 36, 0.18), rgba(14,12,24,0.95) 72%)'
+                              : 'rgba(10, 8, 18, 0.85)',
+                        }}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="truncate font-display text-xs font-bold text-white">
+                                {rb.title}
+                              </span>
+                              <span className="shrink-0 font-mono-num text-[10px] text-[#D6CEEA]">
+                                {prog.label}
+                              </span>
+                            </div>
+                            <p className="mt-0.5 text-[10px] text-[#9B95B0]">{rb.detail}</p>
+                            <div className="mt-1 flex items-center justify-between gap-2 font-mono-num text-[10px]">
+                              <span className="font-bold text-[#F59E0B]">{rb.reward.summary}</span>
+                              <span className="text-[#9C95B4]">{prog.pct}%</span>
+                            </div>
+                            <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#07060C]">
+                              <div
+                                className="h-full bg-gradient-to-r from-[#F59E0B] via-[#C084FC] to-[#4ADE80]"
+                                style={{ width: `${prog.pct}%` }}
+                              />
+                            </div>
+                          </div>
+                          <div className="shrink-0">
+                            {rb.claimed ? (
+                              <span className="inline-flex items-center gap-1 font-mono-num text-[10px] font-bold text-[#4ADE80]">
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                Claimed
+                              </span>
+                            ) : prog.done ? (
+                              <button
+                                type="button"
+                                onClick={() => handleClaimRotatingBounty(rb)}
+                                className="stone-button-acid flex min-h-[34px] items-center gap-1 px-2.5 text-[11px] font-extrabold text-white cursor-pointer"
+                              >
+                                <Gift className="h-3.5 w-3.5" />
+                                Claim
+                              </button>
+                            ) : (
+                              <span className="font-mono-num text-[10px] text-[#7E7494]">
+                                Active
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
               {filteredBounties.map((b) => {
                 const done = b.isComplete(profile);
                 const claimed = claimedBounties.has(b.id);
@@ -2236,9 +2420,14 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                         >
                           <button
                             type="button"
-                            onClick={() =>
-                              onUpdateProfile({ ...profile, selectedTrackIndex: tr.index })
-                            }
+                            onClick={() => {
+                              const nextMaxRisk = getUnlockedRiskTier(profile, tr.trackId);
+                              onUpdateProfile({
+                                ...profile,
+                                selectedTrackIndex: tr.index,
+                                selectedRiskTier: Math.min(profile.selectedRiskTier, nextMaxRisk),
+                              });
+                            }}
                             className="group flex flex-col text-left cursor-pointer"
                           >
                             <div className="relative h-28 w-full shrink-0 overflow-hidden bg-[#060509]">
@@ -2449,7 +2638,7 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
 
                 <div className="stone-card shrink-0 p-2">
                   {(() => {
-                    const maxRisk = getUnlockedRiskTier(profile);
+                    const maxRisk = getUnlockedRiskTier(profile, activeTrack.trackId);
                     return (
                       <div className="grid grid-cols-2 gap-1.5">
                         {RISK_TIERS.map((r) => {
@@ -2482,7 +2671,9 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                                 )}
                               </div>
                               <div className="truncate font-mono-num text-[9px] text-[#C4B5E0]">
-                                {unlocked ? r.detail : `Clear Risk ${r.tier - 1} full song to unlock`}
+                                {unlocked
+                                  ? r.detail
+                                  : `Clear Risk ${r.tier - 1} on ${activeTrack.displayName} to unlock`}
                               </div>
                             </button>
                           );

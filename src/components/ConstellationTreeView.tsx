@@ -102,16 +102,30 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
     captured: false,
   });
 
+  const safeNodes = useMemo(
+    () => (Array.isArray(SKILL_TREE_NODES) ? SKILL_TREE_NODES.filter(Boolean) : []),
+    [],
+  );
+
   const nodeMap = useMemo(() => {
     const map = new Map<string, SkillTreeNodeDef>();
-    for (const n of SKILL_TREE_NODES) map.set(n.id, n);
+    for (const n of safeNodes) {
+      if (n && n.id) map.set(n.id, n);
+    }
     return map;
-  }, []);
+  }, [safeNodes]);
 
-  const selectedNode = nodeMap.get(selectedId) ?? SKILL_TREE_NODES[0];
+  const skillRanks = profile?.skillTreeRanks ?? {};
+  const overallLevel = Number.isFinite(profile?.overallLevel) ? profile.overallLevel : 1;
+  const skillPoints = Number.isFinite(profile?.skillPoints) ? profile.skillPoints : 0;
+
+  const selectedNode = nodeMap.get(selectedId) ?? safeNodes[0] ?? null;
+
+  const getBranchMeta = (branch?: ConstellationBranch) =>
+    (branch && BRANCH_META[branch]) || BRANCH_META.Magical;
 
   const getUnlockStatus = (node: SkillTreeNodeDef) =>
-    getNodeUnlockStatus(node, profile.overallLevel, profile.skillTreeRanks);
+    getNodeUnlockStatus(node, overallLevel, skillRanks);
 
   const focusOnWorldPoint = (wx: number, wy: number, targetZoom: number) => {
     const clampedZ = Math.max(0.42, Math.min(1.35, targetZoom));
@@ -140,7 +154,7 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
       handleFitAll();
       return;
     }
-    const meta = BRANCH_META[sec];
+    const meta = getBranchMeta(sec);
     focusOnWorldPoint(meta.focusX, meta.focusY, 0.82);
   };
 
@@ -197,33 +211,58 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
   };
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    e.preventDefault();
+    try {
+      e.preventDefault();
+    } catch {
+      // Ignore passive listener warnings on touch browsers
+    }
     const delta = e.deltaY < 0 ? 0.1 : -0.1;
     setZoom((z) => Math.max(0.38, Math.min(1.35, Number((z + delta).toFixed(2)))));
   };
 
-  const selectedRank = profile.skillTreeRanks[selectedNode.id] ?? 0;
+  if (!selectedNode) {
+    return (
+      <div className="flex h-full min-h-0 flex-1 flex-col items-center justify-center gap-2 p-6 text-center text-xs text-[#C4B5E0]">
+        <Sparkles className="h-6 w-6 text-[#C084FC]" />
+        <p className="font-display text-sm font-bold text-[#F5ECFF]">Constellation Chart Unavailable</p>
+        <p>No star nodes are currently loaded. Your Skill Points ({skillPoints} SP) are safe.</p>
+      </div>
+    );
+  }
+
+  const selectedRank = skillRanks[selectedNode.id] ?? 0;
   const selectedMaxed = selectedRank >= selectedNode.maxRank;
   const selectedTier = getNodeConstellationTier(selectedNode);
   const selectedCost = getSkillNodeRankCost(selectedNode, selectedRank);
   const selectedRefundSp = getSkillNodeRefundSp(selectedNode, selectedRank);
   const selectedCostCurve = getSkillNodeCostCurve(selectedNode);
   const selectedUnlock = getUnlockStatus(selectedNode);
-  const blockingDependents = SKILL_TREE_NODES.filter(
-    (n) => n.requiresNodeId === selectedNode.id && (profile.skillTreeRanks[n.id] ?? 0) > 0,
+  const selectedBranchMeta = getBranchMeta(selectedNode.branch);
+  const selectedTargetSkillMeta = selectedNode.targetSkill
+    ? CORE_SKILLS[selectedNode.targetSkill]
+    : undefined;
+  const blockingDependents = safeNodes.filter(
+    (n) => n.requiresNodeId === selectedNode.id && (skillRanks[n.id] ?? 0) > 0,
   );
-  const canAttune = !selectedMaxed && selectedUnlock.unlocked && profile.skillPoints >= selectedCost;
+  const canAttune = !selectedMaxed && selectedUnlock.unlocked && skillPoints >= selectedCost;
   // Child stars require this prerequisite to stay maxed, so block refunding if any child is attuned
   const canRefund =
     Boolean(onDowngradeNode) &&
     selectedRank > 0 &&
     blockingDependents.length === 0;
 
-  const totalKeystones = SKILL_TREE_NODES.filter((n) => n.tier === 'keystone').length;
-  const unlockedKeystoneCount = SKILL_TREE_NODES.filter(
-    (n) => n.tier === 'keystone' && (profile.skillTreeRanks[n.id] ?? 0) > 0,
+  const totalKeystones = safeNodes.filter((n) => n.tier === 'keystone').length;
+  const unlockedKeystoneCount = safeNodes.filter(
+    (n) => n.tier === 'keystone' && (skillRanks[n.id] ?? 0) > 0,
   ).length;
-  const totalRanksSpent = Object.values(profile.skillTreeRanks).reduce((a, b) => a + b, 0);
+  const totalRanksSpent = Object.values(skillRanks).reduce(
+    (a, b) => a + (Number.isFinite(b) ? b : 0),
+    0,
+  );
+  const tier1Gate = CONSTELLATION_TIER_LEVEL_GATES?.[1] ?? 1;
+  const tier2Gate = CONSTELLATION_TIER_LEVEL_GATES?.[2] ?? 5;
+  const tier3Gate = CONSTELLATION_TIER_LEVEL_GATES?.[3] ?? 10;
+  const tier4Gate = CONSTELLATION_TIER_LEVEL_GATES?.[4] ?? 15;
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
@@ -261,10 +300,10 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
             <strong className="text-[#FDE68A]">{unlockedKeystoneCount}/{totalKeystones}</strong> Keystones
           </div>
           <span className="font-mono-num text-[11px] font-bold text-[#4ADE80]">
-            LV {profile.overallLevel}
+            LV {overallLevel}
           </span>
           <span className="font-mono-num text-xs font-extrabold text-[#C084FC]">
-            {profile.skillPoints} SP
+            {skillPoints} SP
           </span>
           <div className="flex items-center gap-0.5">
             <button
@@ -377,7 +416,7 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
               cy={NEXUS_Y}
               r="128"
               fill="none"
-              stroke={profile.overallLevel >= CONSTELLATION_TIER_LEVEL_GATES[1] ? 'rgba(192, 132, 252, 0.2)' : 'rgba(120, 106, 150, 0.1)'}
+              stroke={overallLevel >= tier1Gate ? 'rgba(192, 132, 252, 0.2)' : 'rgba(120, 106, 150, 0.1)'}
               strokeWidth="1.25"
               strokeDasharray="5 8"
             />
@@ -386,7 +425,7 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
               cy={NEXUS_Y}
               r="240"
               fill="none"
-              stroke={profile.overallLevel >= CONSTELLATION_TIER_LEVEL_GATES[2] ? 'rgba(192, 132, 252, 0.18)' : 'rgba(120, 106, 150, 0.08)'}
+              stroke={overallLevel >= tier2Gate ? 'rgba(192, 132, 252, 0.18)' : 'rgba(120, 106, 150, 0.08)'}
               strokeWidth="1.25"
               strokeDasharray="8 10"
             />
@@ -395,7 +434,7 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
               cy={NEXUS_Y}
               r="348"
               fill="none"
-              stroke={profile.overallLevel >= CONSTELLATION_TIER_LEVEL_GATES[3] ? 'rgba(216, 180, 254, 0.16)' : 'rgba(120, 106, 150, 0.08)'}
+              stroke={overallLevel >= tier3Gate ? 'rgba(216, 180, 254, 0.16)' : 'rgba(120, 106, 150, 0.08)'}
               strokeWidth="1.25"
               strokeDasharray="6 10"
             />
@@ -404,28 +443,28 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
               cy={NEXUS_Y}
               r="436"
               fill="none"
-              stroke={profile.overallLevel >= CONSTELLATION_TIER_LEVEL_GATES[4] ? 'rgba(251, 191, 36, 0.24)' : 'rgba(245, 158, 11, 0.09)'}
+              stroke={overallLevel >= tier4Gate ? 'rgba(251, 191, 36, 0.24)' : 'rgba(245, 158, 11, 0.09)'}
               strokeWidth="1.35"
               strokeDasharray="4 10"
             />
 
             {/* Concentric Depth Tier & Level-Gate Labels */}
             <text x={NEXUS_X} y={NEXUS_Y - 134} textAnchor="middle" fill="#D8B4FE" opacity="0.58" fontSize="10" fontWeight="700" letterSpacing="2.4">
-              TIER I · LV {CONSTELLATION_TIER_LEVEL_GATES[1]}
+              TIER I · LV {tier1Gate}
             </text>
-            <text x={NEXUS_X} y={NEXUS_Y - 246} textAnchor="middle" fill={profile.overallLevel >= CONSTELLATION_TIER_LEVEL_GATES[2] ? '#D8B4FE' : '#9B8BB8'} opacity="0.55" fontSize="10" fontWeight="700" letterSpacing="2.4">
-              TIER II · LV {CONSTELLATION_TIER_LEVEL_GATES[2]}
+            <text x={NEXUS_X} y={NEXUS_Y - 246} textAnchor="middle" fill={overallLevel >= tier2Gate ? '#D8B4FE' : '#9B8BB8'} opacity="0.55" fontSize="10" fontWeight="700" letterSpacing="2.4">
+              TIER II · LV {tier2Gate}
             </text>
-            <text x={NEXUS_X} y={NEXUS_Y - 354} textAnchor="middle" fill={profile.overallLevel >= CONSTELLATION_TIER_LEVEL_GATES[3] ? '#E9D5FF' : '#9B8BB8'} opacity="0.55" fontSize="10" fontWeight="700" letterSpacing="2.4">
-              TIER III · LV {CONSTELLATION_TIER_LEVEL_GATES[3]}
+            <text x={NEXUS_X} y={NEXUS_Y - 354} textAnchor="middle" fill={overallLevel >= tier3Gate ? '#E9D5FF' : '#9B8BB8'} opacity="0.55" fontSize="10" fontWeight="700" letterSpacing="2.4">
+              TIER III · LV {tier3Gate}
             </text>
-            <text x={NEXUS_X} y={NEXUS_Y - 404} textAnchor="middle" fill={profile.overallLevel >= CONSTELLATION_TIER_LEVEL_GATES[4] ? '#FDE68A' : '#B89B64'} opacity="0.62" fontSize="10" fontWeight="700" letterSpacing="2.6">
-              TIER IV · LV {CONSTELLATION_TIER_LEVEL_GATES[4]} KEYSTONES
+            <text x={NEXUS_X} y={NEXUS_Y - 404} textAnchor="middle" fill={overallLevel >= tier4Gate ? '#FDE68A' : '#B89B64'} opacity="0.62" fontSize="10" fontWeight="700" letterSpacing="2.6">
+              TIER IV · LV {tier4Gate} KEYSTONES
             </text>
 
             {/* 4-Fork Quadrant Astrolabe Labels */}
             {(Object.keys(BRANCH_META) as ConstellationBranch[]).map((branchKey) => {
-              const meta = BRANCH_META[branchKey];
+              const meta = getBranchMeta(branchKey);
               return (
                 <text
                   key={branchKey}
@@ -444,13 +483,15 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
             })}
 
             {/* Constellation Connection Lines */}
-            {SKILL_TREE_NODES.map((node) => {
+            {safeNodes.map((node) => {
               const parent = node.requiresNodeId ? nodeMap.get(node.requiresNodeId) : null;
-              const x1 = parent ? parent.x : NEXUS_X;
-              const y1 = parent ? parent.y : NEXUS_Y;
-              const rank = profile.skillTreeRanks[node.id] ?? 0;
+              const x1 = parent && Number.isFinite(parent.x) ? parent.x : NEXUS_X;
+              const y1 = parent && Number.isFinite(parent.y) ? parent.y : NEXUS_Y;
+              const x2 = Number.isFinite(node.x) ? node.x : NEXUS_X;
+              const y2 = Number.isFinite(node.y) ? node.y : NEXUS_Y;
+              const rank = skillRanks[node.id] ?? 0;
               const unlock = getUnlockStatus(node);
-              const branchCol = BRANCH_META[node.branch].color;
+              const branchCol = getBranchMeta(node.branch).color;
               const isSelectedEdge =
                 node.id === selectedNode.id || node.requiresNodeId === selectedNode.id;
 
@@ -460,8 +501,8 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
                     <line
                       x1={x1}
                       y1={y1}
-                      x2={node.x}
-                      y2={node.y}
+                      x2={x2}
+                      y2={y2}
                       stroke={node.tier === 'keystone' ? '#F59E0B' : branchCol}
                       strokeOpacity="0.38"
                       strokeWidth={node.tier === 'keystone' ? 8 : 6}
@@ -471,8 +512,8 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
                   <line
                     x1={x1}
                     y1={y1}
-                    x2={node.x}
-                    y2={node.y}
+                    x2={x2}
+                    y2={y2}
                     stroke={
                       rank > 0
                         ? node.tier === 'keystone'
@@ -511,14 +552,14 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
           </div>
 
           {/* 4-Fork Skill & Keystone Medallion Stars */}
-          {SKILL_TREE_NODES.map((node) => {
-            const rank = profile.skillTreeRanks[node.id] ?? 0;
+          {safeNodes.map((node) => {
+            const rank = skillRanks[node.id] ?? 0;
             const maxed = rank >= node.maxRank;
             const unlock = getUnlockStatus(node);
             const prereqOk = unlock.unlocked;
             const isSelected = node.id === selectedNode.id;
             const isKeystone = node.tier === 'keystone';
-            const branchCol = BRANCH_META[node.branch].color;
+            const branchCol = getBranchMeta(node.branch).color;
             const ringColor = maxed
               ? '#FBBF24'
               : rank > 0
@@ -530,6 +571,8 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
                   : '#3C3552';
             const spriteSize = isKeystone ? 56 : 42;
             const dimmedSector = sectorFilter !== 'All' && node.branch !== sectorFilter;
+            const nodeX = Number.isFinite(node.x) ? node.x : NEXUS_X;
+            const nodeY = Number.isFinite(node.y) ? node.y : NEXUS_Y;
 
             return (
               <button
@@ -542,8 +585,8 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
                 }}
                 className="absolute flex flex-col items-center cursor-pointer transition-transform duration-150 hover:scale-110"
                 style={{
-                  left: node.x,
-                  top: node.y,
+                  left: nodeX,
+                  top: nodeY,
                   transform: 'translate(-50%, -50%)',
                   opacity: dimmedSector ? 0.3 : 1,
                 }}
@@ -633,7 +676,7 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
             ringColor={
               selectedNode.tier === 'keystone'
                 ? '#F59E0B'
-                : BRANCH_META[selectedNode.branch].color
+                : selectedBranchMeta.color
             }
             active={selectedRank > 0}
           />
@@ -645,7 +688,7 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
                   color:
                     selectedNode.tier === 'keystone'
                       ? '#FDE68A'
-                      : BRANCH_META[selectedNode.branch].color,
+                      : selectedBranchMeta.color,
                 }}
               >
                 {selectedNode.title}
@@ -656,12 +699,12 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
                   ? `${selectedNode.branch} KEYSTONE`
                   : `${selectedNode.branch} FORK`}
               </span>
-              {selectedNode.targetSkill && (
+              {selectedTargetSkillMeta && (
                 <span
                   className="font-mono-num text-[10px] font-bold uppercase tracking-wider"
-                  style={{ color: CORE_SKILLS[selectedNode.targetSkill].color }}
+                  style={{ color: selectedTargetSkillMeta.color }}
                 >
-                  · {CORE_SKILLS[selectedNode.targetSkill].name}
+                  · {selectedTargetSkillMeta.name}
                 </span>
               )}
               <span className="font-mono-num text-[11px] font-extrabold text-[#4ADE80]">
@@ -674,7 +717,10 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
             <div className="mt-0.5 font-mono-num text-[10px] text-[#C4B5E0]">
               SP Cost:{' '}
               <span className="font-bold text-[#FDE68A]">
-                {selectedCostCurve.join(' → ')} SP
+                {Array.isArray(selectedCostCurve) && selectedCostCurve.length > 0
+                  ? selectedCostCurve.join(' → ')
+                  : selectedCost}{' '}
+                SP
               </span>
             </div>
             {selectedNode.keystoneRequirement && (
@@ -729,7 +775,7 @@ export const ConstellationTreeView: React.FC<ConstellationTreeViewProps> = ({
                 ? !selectedUnlock.levelMet
                   ? `LV ${selectedUnlock.requiredLevel} LOCKED`
                   : 'FINISH BRANCH'
-                : profile.skillPoints < selectedCost
+                : skillPoints < selectedCost
                   ? `NEED ${selectedCost} SP`
                   : `ATTUNE (${selectedCost} SP)`}
           </button>

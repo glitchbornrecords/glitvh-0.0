@@ -90,6 +90,52 @@ interface GothicFiligreeFrameProps {
   children: React.ReactNode;
 }
 
+const CornerFiligree: React.FC<{
+  position: 'tl' | 'tr' | 'bl' | 'br';
+  accentHex: string;
+}> = ({ position, accentHex }) => {
+  const posCls =
+    position === 'tl'
+      ? 'top-1 left-1'
+      : position === 'tr'
+        ? 'top-1 right-1 -scale-x-100'
+        : position === 'bl'
+          ? 'bottom-1 left-1 -scale-y-100'
+          : 'bottom-1 right-1 -scale-x-100 -scale-y-100';
+
+  return (
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 20 20"
+      fill="none"
+      aria-hidden="true"
+      className={`pointer-events-none absolute z-30 opacity-65 ${posCls}`}
+    >
+      <path
+        d="M2 16V4.5C2 3.1 3.1 2 4.5 2H16"
+        stroke="#090612"
+        strokeWidth="2.8"
+        strokeLinecap="round"
+      />
+      <path
+        d="M2 16V4.5C2 3.1 3.1 2 4.5 2H16"
+        stroke={accentHex}
+        strokeWidth="1.25"
+        strokeLinecap="round"
+      />
+      <path
+        d="M5 11.5V6.5C5 5.7 5.7 5 6.5 5H11.5"
+        stroke={accentHex}
+        strokeWidth="0.9"
+        strokeOpacity="0.6"
+        strokeLinecap="round"
+      />
+      <circle cx="4.5" cy="4.5" r="1.4" fill={accentHex} />
+    </svg>
+  );
+};
+
 /**
  * Full-Screen Zero-Scroll Android Diegetic Panel Shell
  * - Bespoke painted gothic emblems & sculpted bronze/obsidian frames
@@ -99,6 +145,7 @@ interface GothicFiligreeFrameProps {
 export const GothicFiligreeFrame: React.FC<GothicFiligreeFrameProps> = ({
   title,
   subtitle,
+  accentHex = '#C49A6C',
   shapeVariant = 'default',
   onClose,
   closeLabel = 'Close',
@@ -118,13 +165,40 @@ export const GothicFiligreeFrame: React.FC<GothicFiligreeFrameProps> = ({
 
   return (
     <div
-      className={`${SHAPE_CLASS[shapeVariant]} w-full ${maxWidthClass} ${heightCls} flex flex-col overflow-hidden text-[#F1EEF9]`}
+      className={`${SHAPE_CLASS[shapeVariant]} relative w-full ${maxWidthClass} ${heightCls} flex flex-col overflow-hidden text-[#F1EEF9]`}
+      style={{
+        borderColor: `${accentHex}40`,
+        boxShadow: `inset 0 1px 0 ${accentHex}2E, 0 16px 42px rgba(4, 3, 10, 0.86)`,
+      }}
     >
+      {/* Subtle double-inked gothic corner filigree brackets */}
+      <CornerFiligree position="tl" accentHex={accentHex} />
+      <CornerFiligree position="tr" accentHex={accentHex} />
+      <CornerFiligree position="bl" accentHex={accentHex} />
+      <CornerFiligree position="br" accentHex={accentHex} />
+
+      {/* Top accent hairline sheen */}
+      <div
+        className="pointer-events-none absolute inset-x-8 top-0 z-30 h-px"
+        style={{
+          background: `linear-gradient(90deg, transparent 0%, ${accentHex}88 50%, transparent 100%)`,
+        }}
+      />
+
       {/* Slim Compact Gothic Header with Painted Artifact Emblem */}
-      <div className="pt-safe relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-[#C49A6C]/15 bg-gradient-to-b from-[#1A1429]/96 to-[#0E0B18]/88 px-3 py-2">
+      <div
+        className="pt-safe relative z-10 flex shrink-0 items-center justify-between gap-2 border-b bg-gradient-to-b from-[#1A1429]/96 to-[#0E0B18]/88 px-3 py-2"
+        style={{ borderBottomColor: `${accentHex}2C` }}
+      >
         <div className="flex min-w-0 items-center gap-2">
-          <div className="relic-medallion flex h-9 w-9 shrink-0 items-center justify-center border border-[#C49A6C]/25">
-            <GothicEmblem kind={headerEmblem} size={28} />
+          <div
+            className="relic-medallion flex h-9 w-9 shrink-0 items-center justify-center border"
+            style={{
+              borderColor: `${accentHex}52`,
+              boxShadow: `inset 0 0 12px ${accentHex}26`,
+            }}
+          >
+            <GothicEmblem kind={headerEmblem} size={28} active />
           </div>
           <div className="min-w-0">
             <h2 className="font-display truncate text-sm font-bold tracking-wide text-[#FAF5FF]">
@@ -144,6 +218,7 @@ export const GothicFiligreeFrame: React.FC<GothicFiligreeFrameProps> = ({
               onClick={onClose}
               aria-label={closeLabel}
               className="gothic-medallion-btn flex h-10 w-10 items-center justify-center text-[#EAE4F8] cursor-pointer"
+              style={{ borderColor: `${accentHex}38` }}
             >
               <X className="h-4 w-4 text-[#D8B4FE]" />
             </button>
@@ -164,7 +239,8 @@ export const GothicFiligreeFrame: React.FC<GothicFiligreeFrameProps> = ({
       {activePanel && onSwitchPanel && (
         <nav
           aria-label="Sanctuary panels"
-          className="pb-safe relative z-20 flex shrink-0 items-center gap-1 overflow-x-auto border-t border-[#C49A6C]/15 bg-[#0A0814]/98 px-2 py-1.5"
+          className="pb-safe relative z-20 flex shrink-0 items-center gap-1 overflow-x-auto border-t bg-[#0A0814]/98 px-2 py-1.5"
+          style={{ borderTopColor: `${accentHex}2A` }}
         >
           {panels.map((p) => {
             const isActive = p.id === activePanel;
@@ -178,6 +254,14 @@ export const GothicFiligreeFrame: React.FC<GothicFiligreeFrameProps> = ({
                     ? 'gothic-ribbon-tab-active text-[#FAF5FF]'
                     : 'gothic-ribbon-tab text-[#9C95B4] hover:text-[#F1EEF9]'
                 }`}
+                style={
+                  isActive
+                    ? {
+                        borderColor: `${accentHex}66`,
+                        boxShadow: `inset 0 1px 0 ${accentHex}44, 0 0 12px ${accentHex}22`,
+                      }
+                    : undefined
+                }
               >
                 <GothicEmblem
                   kind={PANEL_EMBLEM[p.id]}

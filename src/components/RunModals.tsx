@@ -8,11 +8,12 @@ import {
   Skull,
   Sparkles,
   Swords,
-  Volume2,
 } from 'lucide-react';
 import {
+  ActiveBoostKind,
   BackpackItemInstance,
   CoreSkillId,
+  ExtractVerdictTier,
   LevelUpDraftMode,
   MAX_ACTIVE_SKILLS,
   MAX_SYNERGIES_PER_SKILL,
@@ -22,15 +23,14 @@ import {
   RolledSynergyCard,
   SYNERGY_RARITY_CAPS,
   StarterRuneType,
-  ThumbstickSize,
   TrackLevelDef,
-  getResolvedThumbstickMetrics,
 } from '../data/types';
 import { ITEM_DEF_MAP } from '../data/items';
-import { CORE_SKILLS } from '../data/skills';
+import { ACTIVE_BOOSTS, CORE_SKILLS } from '../data/skills';
 import { useGothicUnitThumb } from '../engine/GothicUnitSprites';
 import { GothicFiligreeFrame } from './GothicFiligreeFrame';
 import { GothicItemIcon } from './GothicItemIcon';
+import { SettingsPanel } from './SettingsPanel';
 import { SkillSpriteIcon, SkillSpriteKey } from './SkillSpriteIcon';
 
 /**
@@ -40,13 +40,16 @@ import { SkillSpriteIcon, SkillSpriteKey } from './SkillSpriteIcon';
 export const StarterSelectModal: React.FC<{
   track: TrackLevelDef;
   onPick: (starter: StarterRuneType) => void;
-}> = ({ track, onPick }) => (
+  onCancel?: () => void;
+}> = ({ track, onPick, onCancel }) => (
   <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#040307]/92 p-2 sm:p-4">
     <GothicFiligreeFrame
       title="Attune Starter Rune"
       subtitle={`${track.archiveCode} · ${track.displayName}`}
       shapeVariant="portal"
       maxWidthClass="max-w-2xl"
+      onClose={onCancel}
+      closeLabel="Back"
     >
       <div className="mb-3 flex items-center justify-center gap-2 rounded-xl bg-[#161024]/90 px-3 py-2 text-center text-[11px] text-[#E9D5FF] sm:text-xs">
         <Lock className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
@@ -118,6 +121,16 @@ export const StarterSelectModal: React.FC<{
           </div>
         </button>
       </div>
+
+      {onCancel && (
+        <button
+          type="button"
+          onClick={onCancel}
+          className="stone-button mt-3 min-h-[42px] w-full font-display text-xs font-semibold text-[#D6CEEA] cursor-pointer"
+        >
+          Back to Sanctuary
+        </button>
+      )}
     </GothicFiligreeFrame>
   </div>
 );
@@ -504,165 +517,26 @@ export const PauseModal: React.FC<{
             </button>
           </div>
         ) : (
-          <div className="space-y-3.5 text-xs">
-            <label className="flex flex-col gap-1.5">
-              <span className="flex items-center justify-between text-[#D6CEEA]">
-                <span className="flex items-center gap-1.5">
-                  <Volume2 className="h-3.5 w-3.5 text-[#C084FC]" /> Music Volume
-                </span>
-                <span className="font-mono-num">{Math.round(profile.musicVolume * 100)}%</span>
-              </span>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={profile.musicVolume}
-                onChange={(e) => onChangeSettings({ musicVolume: Number(e.target.value) })}
-                className="accent-[#A855F7]"
-              />
-            </label>
-
-            <label className="flex flex-col gap-1.5">
-              <span className="flex items-center justify-between text-[#D6CEEA]">
-                <span>SFX Volume</span>
-                <span className="font-mono-num">{Math.round(profile.sfxVolume * 100)}%</span>
-              </span>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.05"
-                value={profile.sfxVolume}
-                onChange={(e) => onChangeSettings({ sfxVolume: Number(e.target.value) })}
-                className="accent-[#C084FC]"
-              />
-            </label>
-
-            <div className="flex items-center justify-between border-t border-white/[0.06] pt-2.5">
-              <span className="text-[#D6CEEA]">Floating Damage Numbers</span>
+          <SettingsPanel
+            profile={profile}
+            onChangeSettings={onChangeSettings}
+            footer={
               <button
                 type="button"
-                onClick={() => onChangeSettings({ showDamageNumbers: !profile.showDamageNumbers })}
-                className="stone-button min-h-[40px] px-4 text-xs font-bold text-[#F3EFFF] cursor-pointer"
+                onClick={() => setView('menu')}
+                className="stone-button-primary mt-1 min-h-[44px] w-full font-display text-sm font-bold text-white cursor-pointer"
               >
-                {profile.showDamageNumbers ? 'On' : 'Off'}
+                Back to Pause Menu
               </button>
-            </div>
-
-            <div className="flex items-center justify-between">
-              <span className="text-[#D6CEEA]">Camera Shake</span>
-              <button
-                type="button"
-                onClick={() => onChangeSettings({ screenShake: !profile.screenShake })}
-                className="stone-button min-h-[40px] px-4 text-xs font-bold text-[#F3EFFF] cursor-pointer"
-              >
-                {profile.screenShake ? 'On' : 'Off'}
-              </button>
-            </div>
-
-            <div className="space-y-2 border-t border-white/[0.06] pt-2.5">
-              {(() => {
-                const resolved = getResolvedThumbstickMetrics(
-                  profile.thumbstickSize ?? 'large',
-                  profile.thumbstickScale ?? 1.0,
-                );
-                const scalePct = Math.round((profile.thumbstickScale ?? 1.0) * 100);
-                return (
-                  <>
-                    <div className="flex items-center justify-between text-[#D6CEEA]">
-                      <span>Thumbstick Size</span>
-                      <span className="font-mono-num text-[11px] font-semibold text-[#C084FC]">
-                        {(profile.thumbstickSize ?? 'large') === 'standard'
-                          ? 'Standard'
-                          : (profile.thumbstickSize ?? 'large') === 'xlarge'
-                            ? 'Extra Large'
-                            : 'Large'}{' '}
-                        · {resolved.outerSize}px
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(
-                        [
-                          { id: 'standard', label: 'Standard' },
-                          { id: 'large', label: 'Large' },
-                          { id: 'xlarge', label: 'XL' },
-                        ] as Array<{ id: ThumbstickSize; label: string }>
-                      ).map((opt) => {
-                        const active = (profile.thumbstickSize ?? 'large') === opt.id;
-                        return (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => onChangeSettings({ thumbstickSize: opt.id })}
-                            className={`min-h-[40px] text-xs font-bold cursor-pointer ${
-                              active ? 'stone-button-primary text-white' : 'stone-button text-[#D6CEEA]'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                    <label className="flex flex-col gap-1">
-                      <span className="flex items-center justify-between text-[#D6CEEA]">
-                        <span>Fine Size Scale</span>
-                        <span className="font-mono-num text-[#C084FC]">{scalePct}%</span>
-                      </span>
-                      <input
-                        type="range"
-                        min="0.85"
-                        max="1.6"
-                        step="0.05"
-                        value={profile.thumbstickScale ?? 1.0}
-                        onChange={(e) =>
-                          onChangeSettings({ thumbstickScale: Number(e.target.value) })
-                        }
-                        className="accent-[#A855F7]"
-                      />
-                    </label>
-                    <div className="flex items-center justify-center rounded-xl bg-[#0B0914]/85 py-2">
-                      <div
-                        className="relative flex items-center justify-center rounded-full transition-all duration-150"
-                        style={{
-                          width: Math.round(resolved.outerSize * 0.38),
-                          height: Math.round(resolved.outerSize * 0.38),
-                          background:
-                            'radial-gradient(circle, rgba(192, 132, 252, 0.24) 0%, rgba(124, 58, 237, 0.14) 52%, rgba(16, 12, 28, 0.4) 76%, transparent 100%)',
-                          boxShadow: 'inset 0 0 14px rgba(192, 132, 252, 0.28)',
-                        }}
-                      >
-                        <div
-                          className="rounded-full transition-all duration-150"
-                          style={{
-                            width: Math.round(resolved.knobSize * 0.38),
-                            height: Math.round(resolved.knobSize * 0.38),
-                            background:
-                              'radial-gradient(circle at 36% 32%, rgba(250, 245, 255, 0.96) 0%, rgba(216, 180, 254, 0.88) 46%, rgba(147, 51, 234, 0.62) 100%)',
-                          }}
-                        />
-                      </div>
-                    </div>
-                  </>
-                );
-              })()}
-            </div>
-
-            <button
-              type="button"
-              onClick={() => setView('menu')}
-              className="stone-button-primary mt-1 min-h-[44px] w-full font-display text-sm font-bold text-white cursor-pointer"
-            >
-              Back to Pause Menu
-            </button>
-          </div>
+            }
+          />
         )}
       </GothicFiligreeFrame>
     </div>
   );
 };
 
-// Session non-repeat history per track so highbrow death verdicts stay razor-fresh across reruns
+// Session non-repeat history per track so highbrow verdicts stay razor-fresh across reruns
 const recentVerdictHistory: Record<string, string[]> = {};
 
 function selectTrackDeathVerdict(
@@ -677,13 +551,14 @@ function selectTrackDeathVerdict(
     };
   }
 
-  const history = recentVerdictHistory[track.trackId] ?? [];
+  const historyKey = `${track.trackId}:death`;
+  const history = recentVerdictHistory[historyKey] ?? [];
   const contextual =
     deathContext !== 'standard'
       ? catalog.filter((v) => v.context === deathContext)
       : catalog.filter((v) => !v.context || v.context === 'standard');
 
-  // Prefer contextual verdicts when applicable (~75% weight), otherwise draw from the full track deck
+  // Prefer contextual verdicts when applicable, otherwise draw from the full track deck
   const primaryPool = contextual.length > 0 ? contextual : catalog;
   const freshPrimary = primaryPool.filter((v) => !history.includes(v.header));
   const freshAny = catalog.filter((v) => !history.includes(v.header));
@@ -691,8 +566,48 @@ function selectTrackDeathVerdict(
 
   const picked = pool[Math.floor(Math.random() * pool.length)];
   const nextHistory = [...history, picked.header].slice(-Math.min(10, Math.max(1, catalog.length - 1)));
-  recentVerdictHistory[track.trackId] = nextHistory;
+  recentVerdictHistory[historyKey] = nextHistory;
   return picked;
+}
+
+function selectTrackExtractVerdict(
+  track: TrackLevelDef,
+  tier: 'early' | 'first_boss' | 'post_boss',
+): { header: string; quip: string } {
+  if (tier === 'first_boss' && track.firstBossExtractVerdict) {
+    return track.firstBossExtractVerdict;
+  }
+
+  const catalog =
+    tier === 'early'
+      ? (track.earlyExtractVerdicts ?? [])
+      : (track.postBossExtractVerdicts ?? []);
+
+  if (catalog.length === 0) {
+    return {
+      header: tier === 'early' ? 'A PREMATURE DEPARTURE' : 'ARCHIVE SECURED',
+      quip: track.extractQuips[0] ?? 'Extraction logged.',
+    };
+  }
+
+  const historyKey = `${track.trackId}:extract:${tier}`;
+  const history = recentVerdictHistory[historyKey] ?? [];
+  const fresh = catalog.filter((v) => !history.includes(v.header));
+  const pool = fresh.length > 0 ? fresh : catalog;
+  const picked = pool[Math.floor(Math.random() * pool.length)];
+  const nextHistory = [...history, picked.header].slice(-Math.min(4, Math.max(1, catalog.length - 1)));
+  recentVerdictHistory[historyKey] = nextHistory;
+  return picked;
+}
+
+function resolveDamageDisplayName(skillKey: string): string {
+  if (skillKey in CORE_SKILLS) {
+    return CORE_SKILLS[skillKey as CoreSkillId].name;
+  }
+  if (skillKey in ACTIVE_BOOSTS) {
+    return ACTIVE_BOOSTS[skillKey as ActiveBoostKind].name;
+  }
+  return skillKey;
 }
 
 /**
@@ -703,9 +618,11 @@ export const RunEndModal: React.FC<{
   track: TrackLevelDef;
   kills: number;
   xpEarned: number;
+  salvageShards?: number;
   bankedLoot: BackpackItemInstance[];
   damageBySkill: Record<string, number>;
   deathContext?: 'early_death' | 'boss_death' | 'encore_death' | 'standard';
+  extractTier?: ExtractVerdictTier;
   levelBefore?: number;
   levelAfter?: number;
   overallXp?: number;
@@ -717,9 +634,11 @@ export const RunEndModal: React.FC<{
   track,
   kills,
   xpEarned,
+  salvageShards,
   bankedLoot,
   damageBySkill,
   deathContext = 'standard',
+  extractTier,
   levelBefore,
   levelAfter,
   overallXp,
@@ -728,15 +647,23 @@ export const RunEndModal: React.FC<{
   onPlayAgain,
 }) => {
   const vaultChestThumb = useGothicUnitThumb('vault_chest');
+  const resolvedTier: ExtractVerdictTier =
+    !extracted || extractTier === 'failed'
+      ? 'failed'
+      : extractTier === 'first_boss' || extractTier === 'early' || extractTier === 'post_boss'
+        ? extractTier
+        : 'post_boss';
+
   // Freeze the selected highbrow verdict for the lifetime of this RunEndModal mount
   const [verdict] = useState<{ header: string; quip: string }>(() =>
-    selectTrackDeathVerdict(track, deathContext),
+    resolvedTier === 'failed'
+      ? selectTrackDeathVerdict(track, deathContext)
+      : selectTrackExtractVerdict(track, resolvedTier),
   );
   const sortedDmg = Object.entries(damageBySkill)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5);
   const maxDmg = sortedDmg[0]?.[1] ?? 1;
-  const extractQuip = track.extractQuips[kills % Math.max(1, track.extractQuips.length)] ?? '';
   const leveledUp =
     typeof levelBefore === 'number' && typeof levelAfter === 'number' && levelAfter > levelBefore;
   const xpProgressPct =
@@ -744,12 +671,37 @@ export const RunEndModal: React.FC<{
       ? Math.max(0, Math.min(100, (overallXp / overallXpToNext) * 100))
       : null;
 
+  const isFirstBoss = resolvedTier === 'first_boss';
+  const isEarlyExtract = resolvedTier === 'early';
+  const frameTitle = !extracted
+    ? 'Signal Terminated'
+    : isFirstBoss
+      ? 'First Sovereign Felled'
+      : isEarlyExtract
+        ? 'Early Extraction'
+        : 'Extraction Complete';
+  const frameAccent = !extracted
+    ? '#E11D48'
+    : isFirstBoss
+      ? '#FBBF24'
+      : isEarlyExtract
+        ? '#F59E0B'
+        : '#C084FC';
+  const verdictHeaderColor = !extracted
+    ? '#FDE68A'
+    : isFirstBoss
+      ? '#FDE68A'
+      : isEarlyExtract
+        ? '#FDBA74'
+        : '#E9D5FF';
+  const showShards = typeof salvageShards === 'number';
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#040307]/94 p-2 sm:p-4">
       <GothicFiligreeFrame
-        title={extracted ? 'Extraction Complete' : 'Signal Terminated'}
+        title={frameTitle}
         subtitle={`${track.archiveCode} · ${track.displayName}`}
-        accentHex={extracted ? '#C084FC' : '#E11D48'}
+        accentHex={frameAccent}
         shapeVariant={extracted ? 'portal' : 'crest'}
         maxWidthClass="max-w-2xl"
       >
@@ -757,24 +709,27 @@ export const RunEndModal: React.FC<{
           <div className="verdict-plaque flex flex-col items-center justify-center gap-1.5 px-4 py-3 text-center">
             <div className="flex items-center justify-center gap-2">
               {extracted ? (
-                <Sparkles className="h-5 w-5 shrink-0 text-[#C084FC]" />
+                <Sparkles
+                  className="h-5 w-5 shrink-0"
+                  style={{ color: isFirstBoss ? '#FBBF24' : isEarlyExtract ? '#F59E0B' : '#C084FC' }}
+                />
               ) : (
                 <Skull className="h-5 w-5 shrink-0 text-[#E11D48]" />
               )}
               <div
                 className="font-glitch text-base font-extrabold tracking-[0.08em] sm:text-xl"
-                style={{ color: extracted ? '#E9D5FF' : '#FDE68A' }}
+                style={{ color: verdictHeaderColor }}
               >
-                {extracted ? 'ARCHIVE SECURED' : verdict.header}
+                {verdict.header}
               </div>
             </div>
             <div className="h-px w-24 bg-gradient-to-r from-transparent via-[#C49A6C]/55 to-transparent" />
             <p className="max-w-lg font-display text-xs italic leading-relaxed text-[#EFE6D8]/92 sm:text-[13px]">
-              “{extracted ? extractQuip : verdict.quip}”
+              “{verdict.quip}”
             </p>
           </div>
 
-          <div className="grid grid-cols-3 gap-2 text-center">
+          <div className={`grid gap-2 text-center ${showShards ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3'}`}>
             <div className="stone-card p-2">
               <div className="text-[10px] text-[#9B95B0]">Foes Purged</div>
               <div className="font-mono-num text-lg font-bold text-white">{kills}</div>
@@ -783,6 +738,14 @@ export const RunEndModal: React.FC<{
               <div className="text-[10px] text-[#9B95B0]">Overall XP</div>
               <div className="font-mono-num text-lg font-bold text-[#4ADE80]">+{xpEarned}</div>
             </div>
+            {showShards && (
+              <div className="stone-card p-2">
+                <div className="text-[10px] text-[#9B95B0]">Salvage Shards</div>
+                <div className="font-mono-num text-lg font-bold text-[#C084FC]">
+                  +{salvageShards}
+                </div>
+              </div>
+            )}
             <div className="stone-card p-2">
               <div className="text-[10px] text-[#9B95B0]">Relics Banked</div>
               <div className="font-mono-num text-lg font-bold text-[#F59E0B]">
@@ -822,7 +785,9 @@ export const RunEndModal: React.FC<{
                   {sortedDmg.map(([skill, total]) => (
                     <div key={skill} className="text-[11px]">
                       <div className="flex justify-between">
-                        <span className="truncate text-[#D6CEEA]">{skill}</span>
+                        <span className="truncate text-[#D6CEEA]">
+                          {resolveDamageDisplayName(skill)}
+                        </span>
                         <span className="font-mono-num text-white">
                           {Math.round(total).toLocaleString()}
                         </span>

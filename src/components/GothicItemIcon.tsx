@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { BackpackItemDef, GothicIconSheet } from '../data/types';
 import { ITEM_DEF_MAP } from '../data/items';
 
@@ -41,6 +41,11 @@ export const GothicItemIcon: React.FC<GothicItemIconProps> = ({
 }) => {
   const [failed, setFailed] = useState(false);
   const def = passedDef ?? (itemId ? ITEM_DEF_MAP[itemId] : undefined);
+  const resolvedSheet = def?.iconSheet;
+
+  useEffect(() => {
+    setFailed(false);
+  }, [itemId, resolvedSheet]);
 
   if (!def || failed) {
     return (

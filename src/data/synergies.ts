@@ -198,7 +198,7 @@ export const SYNERGY_CATALOG: SynergyDef[] = [
   makeSkillSynergy('EmberHex', 'Magic', 'eh_cinder_cull', 'Ashen Verdict', 'Ember Hex executes non-boss targets below 13% HP (+14% DMG).', { executePct: 13, dmgPct: 14 }),
   // 3 Mythic Capstones for Ember Hex
   makeSkillSynergy('EmberHex', 'Magic', 'eh_mythic_supernova', 'Supernova Core', 'MYTHIC: Ember Hex solar nova (+38% radius, +24% DMG) with guaranteed crits (70% base Lv1 Crit DMG; +35% Crit DMG).', { areaPct: 38, guaranteeCrit: true, critDamage: 35, dmgPct: 24 }, { isMythicCapstone: true, minLevel: 5 }),
-  makeSkillSynergy('EmberHex', 'Magic', 'eh_mythic_twin_meteor', 'Twin Cataclysm', 'MYTHIC: Ember Hex drops 2 staggered rune blasts with echoing fire shockwaves.', { doubleCast: true, echoNova: true, dmgPct: 22 }, { isMythicCapstone: true, minLevel: 5 }),
+  makeSkillSynergy('EmberHex', 'Magic', 'eh_mythic_twin_meteor', 'Twin Cataclysm', 'MYTHIC: Ember Hex drops a staggered secondary rune 0.6s later at a scattered offset (45% DMG) with echoing fire shockwaves.', { doubleCast: true, echoNova: true, dmgPct: 22 }, { isMythicCapstone: true, minLevel: 5 }),
   makeSkillSynergy('EmberHex', 'Magic', 'eh_mythic_hellfire_melt', 'Cremation Sovereign', 'MYTHIC: Ember Hex melts armor, scorches for 90% DPS, and chains explosions on every kill.', { armorMelt: true, bleedDpsPct: 90, explodeOnKill: true, dmgPct: 28 }, { isMythicCapstone: true, minLevel: 6 }),
 
   // =========================================================================
@@ -344,7 +344,7 @@ export const SYNERGY_CATALOG: SynergyDef[] = [
   {
     id: 'combo_voltaic_rivets',
     title: 'Voltaic Rivets',
-    description: 'COMBO: Rivet Shot hits discharge chaining Void Spark arcs (+22% Rivet DMG).',
+    description: 'COMBO: Rivet Shot arcs Void Spark lightning (46% DMG) on pierce (+16% Rivet & Void Spark DMG).',
     category: 'Combo',
     fixedRarity: 'Epic',
     requiresSkill: 'RivetShot',
@@ -354,7 +354,7 @@ export const SYNERGY_CATALOG: SynergyDef[] = [
   {
     id: 'combo_searing_lash',
     title: 'Searing Lash',
-    description: 'COMBO: Cable Lash ignites volatile Ember Hex cinders (+28% Lash DMG & armor melt).',
+    description: 'COMBO: Cable Lash melts armor (+20% base & +24% hit DMG) and scorches lashed foes for 2.8s.',
     category: 'Combo',
     fixedRarity: 'Epic',
     requiresSkill: 'CableLash',
@@ -364,7 +364,7 @@ export const SYNERGY_CATALOG: SynergyDef[] = [
   {
     id: 'combo_venom_blades',
     title: 'Venomous Halo',
-    description: 'COMBO: Phantom Orbit coats blades in Blight venom (+24% blade DMG & corrosive slow).',
+    description: 'COMBO: Phantom Orbit blades melt armor and inflict +26% venom bleed DPS (+18% Blight Orb DMG).',
     category: 'Combo',
     fixedRarity: 'Epic',
     requiresSkill: 'PhantomOrbit',
@@ -384,7 +384,7 @@ export const SYNERGY_CATALOG: SynergyDef[] = [
   {
     id: 'combo_corrosive_bolts',
     title: 'Corrosive Bolts',
-    description: 'COMBO: Glitch Bolt detonates Blight spores on hit (+24% Bolt DMG & armor melt).',
+    description: 'COMBO: Glitch Bolt melts armor (+18% Bolt DMG) and bursts a corrosive acid splash (45% DMG) on crit.',
     category: 'Combo',
     fixedRarity: 'Epic',
     requiresSkill: 'GlitchBolt',
@@ -404,7 +404,7 @@ export const SYNERGY_CATALOG: SynergyDef[] = [
   {
     id: 'combo_plague_rail',
     title: 'Plague Rail',
-    description: 'COMBO: Rivet Shot triggers corrosive shock bursts on hit (+24% Rivet & Blight DMG).',
+    description: 'COMBO: Rivet Shot melts armor (+18% Rivet DMG) and bursts corrosive shrapnel (36% DMG) around pierced foes.',
     category: 'Combo',
     fixedRarity: 'Epic',
     requiresSkill: 'RivetShot',
@@ -414,7 +414,7 @@ export const SYNERGY_CATALOG: SynergyDef[] = [
   {
     id: 'combo_singularity_surge',
     title: 'Singularity Surge',
-    description: 'COMBO: Rift Pulse releases cascading Void Spark jolts (+28% Pulse DMG & +1 bounce).',
+    description: 'COMBO: Rift Pulse discharges cascading Void Spark chains (+20% Pulse DMG & +1 Void Spark bounce).',
     category: 'Combo',
     fixedRarity: 'Epic',
     requiresSkill: 'RiftPulse',
@@ -519,10 +519,120 @@ export const SYNERGY_CATALOG: SynergyDef[] = [
 export function rollSynergyRarity(level: number, riskTier: number, fortuneRank: number): RarityTier {
   const boost = level * 0.02 + riskTier * 0.07 + fortuneRank * 0.05;
   const r = Math.random();
-  if (r < Math.min(0.16, 0.03 + boost * 0.14)) return 'Epic';
-  if (r < Math.min(0.45, 0.16 + boost * 0.28)) return 'Rare';
-  if (r < 0.78) return 'Uncommon';
+  if (r < Math.min(0.08, 0.01 + boost * 0.06)) return 'Legendary';
+  if (r < Math.min(0.22, 0.05 + boost * 0.16)) return 'Epic';
+  if (r < Math.min(0.5, 0.18 + boost * 0.28)) return 'Rare';
+  if (r < 0.8) return 'Uncommon';
   return 'Common';
+}
+
+export function scaleSynergyEffect(eff: SynergyEffectSpec, scale: number): SynergyEffectSpec {
+  if (Math.abs(scale - 1) < 0.001) return { ...eff };
+  const scaled: SynergyEffectSpec = { ...eff };
+  if (eff.dmgPct !== undefined) scaled.dmgPct = Math.round(eff.dmgPct * scale);
+  if (eff.cdrPct !== undefined) scaled.cdrPct = Math.round(eff.cdrPct * scale);
+  if (eff.areaPct !== undefined) scaled.areaPct = Math.round(eff.areaPct * scale);
+  if (eff.critChance !== undefined) scaled.critChance = Math.round(eff.critChance * scale);
+  if (eff.critDamage !== undefined) scaled.critDamage = Math.round(eff.critDamage * scale);
+  if (eff.bleedDpsPct !== undefined) scaled.bleedDpsPct = Math.round(eff.bleedDpsPct * scale);
+  if (eff.executePct !== undefined) scaled.executePct = Math.round(eff.executePct * scale);
+  if (eff.spinSpeedPct !== undefined) scaled.spinSpeedPct = Math.round(eff.spinSpeedPct * scale);
+  if (eff.siphonBonus !== undefined) scaled.siphonBonus = Number((eff.siphonBonus * scale).toFixed(1));
+  if (eff.lifeSteal !== undefined) scaled.lifeSteal = Number((eff.lifeSteal * scale).toFixed(1));
+  if (eff.slowSec !== undefined) scaled.slowSec = Number((eff.slowSec * scale).toFixed(1));
+  if (eff.stunSec !== undefined) scaled.stunSec = Number((eff.stunSec * scale).toFixed(2));
+  if (eff.extraProj !== undefined) scaled.extraProj = Math.max(1, Math.round(eff.extraProj * scale));
+  if (eff.pierce !== undefined) scaled.pierce = Math.max(1, Math.round(eff.pierce * scale));
+  if (eff.bounces !== undefined) scaled.bounces = Math.max(1, Math.round(eff.bounces * scale));
+  if (eff.extraBlades !== undefined) scaled.extraBlades = Math.max(1, Math.round(eff.extraBlades * scale));
+  if (eff.arcChain !== undefined) scaled.arcChain = Math.max(1, Math.round(eff.arcChain * scale));
+  return scaled;
+}
+
+function interpolateScaledDescription(
+  baseDesc: string,
+  baseEff: SynergyEffectSpec,
+  scaledEff: SynergyEffectSpec,
+): string {
+  const pctMap = new Map<number, number>();
+  const pctKeys = [
+    'dmgPct',
+    'cdrPct',
+    'areaPct',
+    'critChance',
+    'critDamage',
+    'bleedDpsPct',
+    'executePct',
+    'spinSpeedPct',
+  ] as const;
+  for (const k of pctKeys) {
+    const bv = baseEff[k];
+    const sv = scaledEff[k];
+    if (bv !== undefined && sv !== undefined && bv !== sv) {
+      pctMap.set(bv, sv);
+    }
+  }
+
+  const secMap = new Map<number, string>();
+  if (baseEff.slowSec !== undefined && scaledEff.slowSec !== undefined && baseEff.slowSec !== scaledEff.slowSec) {
+    secMap.set(baseEff.slowSec, scaledEff.slowSec.toFixed(1));
+  }
+  if (baseEff.stunSec !== undefined && scaledEff.stunSec !== undefined && baseEff.stunSec !== scaledEff.stunSec) {
+    secMap.set(baseEff.stunSec, String(scaledEff.stunSec));
+  }
+
+  const flatResourceMap = new Map<number, string>();
+  if (baseEff.siphonBonus !== undefined && scaledEff.siphonBonus !== undefined && baseEff.siphonBonus !== scaledEff.siphonBonus) {
+    flatResourceMap.set(baseEff.siphonBonus, scaledEff.siphonBonus.toFixed(1));
+  }
+  if (baseEff.lifeSteal !== undefined && scaledEff.lifeSteal !== undefined && baseEff.lifeSteal !== scaledEff.lifeSteal) {
+    flatResourceMap.set(baseEff.lifeSteal, scaledEff.lifeSteal.toFixed(1));
+  }
+
+  const countMap = new Map<number, number>();
+  const countKeys = ['pierce', 'bounces', 'extraBlades', 'extraProj', 'arcChain'] as const;
+  for (const k of countKeys) {
+    const bv = baseEff[k];
+    const sv = scaledEff[k];
+    if (bv !== undefined && sv !== undefined && bv !== sv) {
+      countMap.set(bv, sv);
+    }
+  }
+
+  return baseDesc.replace(
+    /(\d+(?:\.\d+)?)%|(\d+(?:\.\d+)?)s\b|\+(\d+(?:\.\d+)?)(?=\s+(?:bonus\s+)?(?:MP|HP)\b)|\+(\d+)(\s+(?:pierce|chain\s+bounce|bounce|orbiting\s+blade|blade)s?\b)/g,
+    (
+      match: string,
+      pctNum?: string,
+      secNum?: string,
+      resNum?: string,
+      cntNum?: string,
+      cntSuffix?: string,
+    ) => {
+      if (pctNum !== undefined) {
+        const mapped = pctMap.get(Number(pctNum));
+        return mapped !== undefined ? `${mapped}%` : match;
+      }
+      if (secNum !== undefined) {
+        const mapped = secMap.get(Number(secNum));
+        return mapped !== undefined ? `${mapped}s` : match;
+      }
+      if (resNum !== undefined) {
+        const mapped = flatResourceMap.get(Number(resNum));
+        return mapped !== undefined ? `+${mapped}` : match;
+      }
+      if (cntNum !== undefined && cntSuffix !== undefined) {
+        const mapped = countMap.get(Number(cntNum));
+        if (mapped === undefined) return match;
+        let suffix = cntSuffix;
+        if (mapped > 1 && /\b(bounce|blade)$/.test(suffix)) {
+          suffix = `${suffix}s`;
+        }
+        return `+${mapped}${suffix}`;
+      }
+      return match;
+    },
+  );
 }
 
 function pickWeighted(pool: Array<{ def: SynergyDef; w: number }>): SynergyDef | null {
@@ -627,11 +737,10 @@ export function rollLevelUpDraft(params: {
       if (!sk || unlockedSkills.has(sk)) return false;
       return true;
     }
-    // Never offer ActiveBoost cards inside level-up rolls
-    if (def.category === 'ActiveBoost') return false;
-
-    // HARD OWNED-SKILL GATE: every non-CoreStat synergy or combo MUST require an already-owned skill
-    if (def.category !== 'CoreStat') {
+    if (def.category === 'ActiveBoost') {
+      if (!def.requiresBoost || def.requiresBoost !== equippedBoost) return false;
+    } else if (def.category !== 'CoreStat') {
+      // HARD OWNED-SKILL GATE: every non-CoreStat, non-ActiveBoost synergy or combo MUST require an already-owned skill
       if (!def.requiresSkill || !unlockedSkills.has(def.requiresSkill)) return false;
       if (
         def.skillTag &&
@@ -684,13 +793,24 @@ export function rollLevelUpDraft(params: {
     (d) =>
       !d.isSkillUnlock &&
       d.category !== 'CoreStat' &&
-      d.category !== 'ActiveBoost' &&
-      Boolean(d.requiresSkill && unlockedSkills.has(d.requiresSkill)) &&
-      (!d.requiresSecondSkill || unlockedSkills.has(d.requiresSecondSkill)) &&
+      (d.category === 'ActiveBoost'
+        ? d.requiresBoost === equippedBoost
+        : Boolean(d.requiresSkill && unlockedSkills.has(d.requiresSkill)) &&
+          (!d.requiresSecondSkill || unlockedSkills.has(d.requiresSecondSkill))) &&
       isEligible(d),
   ).map((def) => {
     let w = 1.0;
-    if (def.isMythicCapstone) {
+    if (def.category === 'ActiveBoost') {
+      if (def.fixedRarity === 'Mythic') {
+        w = 0.34 + riskTier * 0.1 + fortuneRank * 0.06;
+      } else if (def.fixedRarity === 'Legendary') {
+        w = 0.48 + riskTier * 0.08 + fortuneRank * 0.05;
+      } else if (def.fixedRarity === 'Epic') {
+        w = 0.64 + fortuneRank * 0.05;
+      } else {
+        w = 0.78;
+      }
+    } else if (def.isMythicCapstone) {
       w = 0.34 + riskTier * 0.12 + fortuneRank * 0.07 + Math.max(0, level - 5) * 0.04;
     } else if (def.category === 'Combo') {
       w = 1.35;
@@ -712,8 +832,12 @@ export function rollLevelUpDraft(params: {
   const pushCard = (c: SynergyDef | null) => {
     if (!c || chosenIds.has(c.id)) return false;
     if (!c.isSkillUnlock && c.category !== 'CoreStat') {
-      if (!c.requiresSkill || !unlockedSkills.has(c.requiresSkill)) return false;
-      if (c.requiresSecondSkill && !unlockedSkills.has(c.requiresSecondSkill)) return false;
+      if (c.category === 'ActiveBoost') {
+        if (c.requiresBoost !== equippedBoost) return false;
+      } else {
+        if (!c.requiresSkill || !unlockedSkills.has(c.requiresSkill)) return false;
+        if (c.requiresSecondSkill && !unlockedSkills.has(c.requiresSecondSkill)) return false;
+      }
     }
     chosen.push(c);
     chosenIds.add(c.id);
@@ -787,7 +911,19 @@ export function rollLevelUpDraft(params: {
     const mpReg = (0.38 * scale).toFixed(1);
     const crit = Math.round(2.8 * scale);
 
-    const displayDescription = def.description
+    const shouldScaleEffect =
+      Boolean(def.synergyEffect) && !def.fixedRarity && !def.isMythicCapstone && Math.abs(scale - 1) >= 0.001;
+    const scaledEffect =
+      shouldScaleEffect && def.synergyEffect ? scaleSynergyEffect(def.synergyEffect, scale) : def.synergyEffect;
+    const rolledDef: SynergyDef =
+      shouldScaleEffect && scaledEffect ? { ...def, synergyEffect: scaledEffect } : def;
+
+    const baseDescription =
+      shouldScaleEffect && def.synergyEffect && scaledEffect
+        ? interpolateScaledDescription(def.description, def.synergyEffect, scaledEffect)
+        : def.description;
+
+    const displayDescription = baseDescription
       .replace('{PCT}', String(pct))
       .replace('{PCT_SMALL}', String(pctSmall))
       .replace('{ATK}', String(atk))
@@ -797,7 +933,7 @@ export function rollLevelUpDraft(params: {
       .replace('{CRIT}', String(crit));
 
     return {
-      def,
+      def: rolledDef,
       rarity,
       displayTitle: def.title,
       displayDescription,

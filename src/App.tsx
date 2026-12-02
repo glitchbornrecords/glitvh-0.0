@@ -5,6 +5,7 @@ import {
   BatchClaimSummary,
   BuildTotalsSnapshot,
   EnemyArchetype,
+  ExtractVerdictTier,
   HudSnapshot,
   LevelUpDraftMode,
   PlayerProfile,
@@ -102,6 +103,8 @@ function createDefaultProfile(): PlayerProfile {
     selectedTrackIndex: 0,
     selectedRiskTier: 0,
     unlockedRiskTier: 0,
+    unlockedRiskTierByTrack: {},
+    firstBossExtractSeen: false,
     unlockedContractTier: 1,
     selectedActiveBoost: 'OverclockSurge',
     skillTreeRanks: {},
@@ -231,6 +234,10 @@ function loadAndMigrateProfile(): PlayerProfile {
       loaded.unlockedRiskTier ?? 0,
       loaded.selectedRiskTier ?? 0,
     ),
+    unlockedRiskTierByTrack: loaded.unlockedRiskTierByTrack
+      ? { ...loaded.unlockedRiskTierByTrack }
+      : undefined,
+    firstBossExtractSeen: Boolean(loaded.firstBossExtractSeen),
     unlockedContractTier: Math.max(1, Math.min(5, loaded.unlockedContractTier ?? 1)),
     activeRiskContracts: loaded.activeRiskContracts ?? [],
     trackMastery: loaded.trackMastery ?? {},
@@ -290,8 +297,9 @@ function loadAndMigrateProfile(): PlayerProfile {
     needsSave = true;
   }
 
-  // Clamp selected Risk Tier & active Contracts to unlocked ladder tiers
-  const maxRisk = getUnlockedRiskTier(current);
+  // Clamp selected Risk Tier (per-track!) & active Contracts to unlocked ladder tiers
+  const loadedTrack = TRACK_CATALOG[current.selectedTrackIndex] ?? TRACK_CATALOG[0];
+  const maxRisk = getUnlockedRiskTier(current, loadedTrack.trackId);
   const cleanContracts = sanitizeActiveContracts(current, current.activeRiskContracts);
   if (
     current.selectedRiskTier > maxRisk ||
@@ -358,9 +366,11 @@ export default function App() {
     extracted: boolean;
     kills: number;
     xpEarned: number;
+    salvageShards?: number;
     bankedLoot: BackpackItemInstance[];
     damageBySkill: Record<string, number>;
     deathContext?: 'early_death' | 'boss_death' | 'encore_death' | 'standard';
+    extractTier?: ExtractVerdictTier;
     levelBefore: number;
     levelAfter: number;
     overallXp: number;
@@ -380,6 +390,7 @@ export default function App() {
   const runTrayRef = useRef<BackpackItemInstance[]>(runTray);
   const keysRef = useRef<Set<string>>(new Set());
   const pendingCombatDeltaRef = useRef<PendingCombatStatsDelta>(createEmptyCombatDelta());
+  const pendingRunSalvageRef = useRef<{ xp: number; shards: number }>({ xp: 0, shards: 0 });
 
   runStateRef.current = runState;
   profileRef.current = profile;
@@ -451,19 +462,30 @@ export default function App() {
     // Always enforce Satchel non-overlap & bounds invariant (e.g., if backpack_size was refunded/respecced)
     const dim = getBackpackGridSize(rawNext.skillTreeRanks['backpack_size'] ?? 0);
     const { validGrid, evicted } = sanitizeBackpackGrid(rawNext.equippedGrid, dim.cols, dim.rows);
-    const next: PlayerProfile =
-      evicted.length > 0
-        ? {
-            ...rawNext,
-            equippedGrid: validGrid,
-            hubStash: [...evicted, ...rawNext.hubStash],
-          }
-        : rawNext;
+    const nextTrack = TRACK_CATALOG[rawNext.selectedTrackIndex] ?? TRACK_CATALOG[0];
+    const clampedRisk = Math.min(
+      Math.max(0, rawNext.selectedRiskTier ?? 0),
+      getUnlockedRiskTier(rawNext, nextTrack.trackId),
+    );
+    const next: PlayerProfile = {
+      ...rawNext,
+      selectedRiskTier: clampedRisk,
+      equippedGrid: evicted.length > 0 ? validGrid : rawNext.equippedGrid,
+      hubStash: evicted.length > 0 ? [...evicted, ...rawNext.hubStash] : rawNext.hubStash,
+    };
     profileRef.current = next;
     setProfile(next);
     Services.save.save(next);
     audioRef.current?.setVolumes(next.masterVolume, next.musicVolume, next.sfxVolume);
   }, []);
+
+  // Functional profileRef.current patcher eliminates stale-closure races on rapid settings/slider changes
+  const patchProfile = useCallback(
+    (patch: Partial<PlayerProfile>) => {
+      updateProfile({ ...profileRef.current, ...patch });
+    },
+    [updateProfile],
+  );
 
   const handleResetProfile = useCallback(() => {
     const cur = profileRef.current;
@@ -730,6 +752,11 @@ export default function App() {
   // Initialize AudioConductor + GameSimulation once
   useEffect(() => {
     const audio = new AudioConductor();
+    audio.setVolumes(
+      profileRef.current.masterVolume,
+      profileRef.current.musicVolume,
+      profileRef.current.sfxVolume,
+    );
     audioRef.current = audio;
 
     const sim = new GameSimulation(audio, {
@@ -762,6 +789,8 @@ export default function App() {
       onPlayerDied: (kills, xpEarned, damageBySkill, deathContext = 'standard') => {
         keysRef.current.clear();
         arenaStickRef.current.reset(true);
+        // Discard unextracted mid-run salvage so equipped hub items cannot be salvaged & kept on death
+        pendingRunSalvageRef.current = { xp: 0, shards: 0 };
         const cur = flushPendingCombatStats(false);
         const levelBefore = cur.overallLevel;
         const salvageMult = 0.5 + (cur.skillTreeRanks['salvage_mastery'] ?? 0) * 0.1;
@@ -783,9 +812,11 @@ export default function App() {
           extracted: false,
           kills,
           xpEarned: finalXp,
+          salvageShards: shardSalvage,
           bankedLoot: [],
           damageBySkill,
           deathContext,
+          extractTier: 'failed',
           levelBefore,
           levelAfter: updated.overallLevel,
           overallXp: updated.overallXp,
@@ -831,9 +862,9 @@ export default function App() {
     };
   }, [flushPendingCombatStats]);
 
-  // 60 FPS Painted 2D World + 2.5D Animated Sprite Simulation & Canvas Render Loop (only active during runs!)
+  // 60 FPS Painted 2D World + 2.5D Animated Sprite Simulation & Canvas Render Loop (strictly gated on Running!)
   useEffect(() => {
-    if (runState === 'Hub') return;
+    if (runState !== 'Running') return;
 
     let rafId = 0;
     let disposed = false;
@@ -843,7 +874,7 @@ export default function App() {
 
     const frame = (now: number) => {
       rafId = 0;
-      if (disposed || document.hidden) return;
+      if (disposed || document.hidden || runStateRef.current !== 'Running') return;
       rafId = window.requestAnimationFrame(frame);
 
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
@@ -852,21 +883,19 @@ export default function App() {
       const sim = simRef.current;
       const state = runStateRef.current;
 
-      if (!sim || state === 'Hub' || !sim.isReady()) return;
+      if (!sim || state !== 'Running' || !sim.isReady()) return;
 
       try {
-        if (state === 'Running') {
-          const stickVec = arenaStickRef.current.sampleSmoothed(dt);
-          let mx = stickVec.x;
-          let my = stickVec.y;
-          const keys = keysRef.current;
-          if (keys.has('up')) my -= 1;
-          if (keys.has('down')) my += 1;
-          if (keys.has('left')) mx -= 1;
-          if (keys.has('right')) mx += 1;
-          sim.setMoveVector(mx, my);
-          sim.step(dt);
-        }
+        const stickVec = arenaStickRef.current.sampleSmoothed(dt);
+        let mx = stickVec.x;
+        let my = stickVec.y;
+        const keys = keysRef.current;
+        if (keys.has('up')) my -= 1;
+        if (keys.has('down')) my += 1;
+        if (keys.has('left')) mx -= 1;
+        if (keys.has('right')) mx += 1;
+        sim.setMoveVector(mx, my);
+        sim.step(dt);
 
         const canvas = arenaCanvasRef.current;
         if (canvas) {
@@ -907,7 +936,7 @@ export default function App() {
 
     const syncVisibility = () => {
       if (disposed) return;
-      if (document.hidden) {
+      if (document.hidden || runStateRef.current !== 'Running') {
         if (rafId) {
           window.cancelAnimationFrame(rafId);
           rafId = 0;
@@ -927,7 +956,7 @@ export default function App() {
       if (rafId) window.cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', syncVisibility);
     };
-  }, [runState === 'Hub', flushPendingCombatStats]);
+  }, [runState, flushPendingCombatStats]);
 
   // Keyboard movement & shortcuts during active runs
   useEffect(() => {
@@ -1005,7 +1034,9 @@ export default function App() {
 
   const handleLaunchRun = () => {
     audioRef.current?.playSfx('click');
-    setRunGrid(profile.equippedGrid.map((i) => ({ ...i })));
+    const cur = profileRef.current;
+    pendingRunSalvageRef.current = { xp: 0, shards: 0 };
+    setRunGrid(cur.equippedGrid.map((i) => ({ ...i })));
     setRunTray([]);
     setEndSummary(null);
     setHud(null);
@@ -1018,18 +1049,20 @@ export default function App() {
   const handleStarterPicked = (starter: StarterRuneType) => {
     audioRef.current?.playSfx('click');
     const cur = profileRef.current;
+    const launchTrack = TRACK_CATALOG[cur.selectedTrackIndex] ?? TRACK_CATALOG[0];
     const dim = getBackpackGridSize(cur.skillTreeRanks['backpack_size'] ?? 0);
     const { validGrid: cleanGrid } = sanitizeBackpackGrid(cur.equippedGrid, dim.cols, dim.rows);
     const clonedGrid = cleanGrid.map((i) => ({ ...i }));
     const launchProfile: PlayerProfile = {
       ...cur,
-      selectedRiskTier: Math.min(cur.selectedRiskTier, getUnlockedRiskTier(cur)),
+      selectedRiskTier: Math.min(cur.selectedRiskTier, getUnlockedRiskTier(cur, launchTrack.trackId)),
       activeRiskContracts: sanitizeActiveContracts(cur, cur.activeRiskContracts),
     };
+    pendingRunSalvageRef.current = { xp: 0, shards: 0 };
     setRunGrid(clonedGrid);
     setRunTray([]);
     const snap = computeBackpackSnapshot(clonedGrid);
-    simRef.current?.startRun(selectedTrack, launchProfile, snap, starter, clonedGrid.length);
+    simRef.current?.startRun(launchTrack, launchProfile, snap, starter, clonedGrid.length);
     setHud(simRef.current?.getHudSnapshot() ?? null);
     setRunState('Running');
   };
@@ -1085,14 +1118,24 @@ export default function App() {
     const sim = simRef.current;
     if (!sim) return;
     const snap = sim.getHudSnapshot();
-    const xpEarned = Math.max(85, sim.getRunXpTotal());
+    const pendingSalvage = pendingRunSalvageRef.current;
+    pendingRunSalvageRef.current = { xp: 0, shards: 0 };
+    const xpEarned = Math.max(85, sim.getRunXpTotal()) + Math.max(0, pendingSalvage.xp);
     const cur = flushPendingCombatStats(false);
+    const activeTrack = TRACK_CATALOG[cur.selectedTrackIndex] ?? TRACK_CATALOG[0];
     const contractMods = computeContractModifiers(cur.activeRiskContracts);
-    const shardReward = Math.round((22 + Math.floor(snap.kills * 0.9)) * contractMods.shardMult);
+    const shardReward =
+      Math.round((22 + Math.floor(snap.kills * 0.9)) * contractMods.shardMult) +
+      Math.max(0, pendingSalvage.shards);
     const levelBefore = cur.overallLevel;
     const banked = [...runTrayRef.current];
     const prevStats = cur.tacticalStats ?? {};
     const completedFullSong = !extractionIsHalfway;
+    const extractTier: ExtractVerdictTier = !completedFullSong
+      ? 'early'
+      : !cur.firstBossExtractSeen
+        ? 'first_boss'
+        : 'post_boss';
     const nextStats = {
       ...prevStats,
       halfwayExtracts: (prevStats.halfwayExtracts ?? 0) + (extractionIsHalfway ? 1 : 0),
@@ -1100,17 +1143,17 @@ export default function App() {
       encoreClears: (prevStats.encoreClears ?? 0) + (snap.loopNumber >= 2 || extractionWasMonster ? 1 : 0),
       feedKingClears:
         (prevStats.feedKingClears ?? 0) +
-        (completedFullSong && selectedTrack.trackId === 'track_01_feed_king' ? 1 : 0),
+        (completedFullSong && activeTrack.trackId === 'track_01_feed_king' ? 1 : 0),
       fatefulClears:
         (prevStats.fatefulClears ?? 0) +
-        (completedFullSong && selectedTrack.trackId === 'track_02_fateful' ? 1 : 0),
+        (completedFullSong && activeTrack.trackId === 'track_02_fateful' ? 1 : 0),
     };
     // Update Per-Track Mastery & Encore record
-    const prevMastery = getTrackMasteryRecord(cur, selectedTrack.trackId);
+    const prevMastery = getTrackMasteryRecord(cur, activeTrack.trackId);
     const runChallengeRating = cur.selectedRiskTier + contractMods.challengeRating;
     const nextMastery = {
       ...(cur.trackMastery ?? {}),
-      [selectedTrack.trackId]: {
+      [activeTrack.trackId]: {
         clears: prevMastery.clears + (completedFullSong ? 1 : 0),
         bestRiskTier: completedFullSong
           ? Math.max(prevMastery.bestRiskTier, cur.selectedRiskTier)
@@ -1135,14 +1178,17 @@ export default function App() {
       completedFullSong,
     );
     const riskLadderResult = evaluateRiskTierUnlock(
-      getUnlockedRiskTier(cur),
+      cur,
+      activeTrack.trackId,
       cur.selectedRiskTier,
       completedFullSong,
     );
     const updated = grantOverallXp(
       {
         ...cur,
-        unlockedRiskTier: riskLadderResult.nextRiskTier,
+        unlockedRiskTier: Math.max(cur.unlockedRiskTier ?? 0, riskLadderResult.nextRiskTier),
+        unlockedRiskTierByTrack: riskLadderResult.unlockedRiskTierByTrack,
+        firstBossExtractSeen: Boolean(cur.firstBossExtractSeen || completedFullSong),
         unlockedContractTier: contractLadderResult.nextTier,
         totalExtractedRuns: cur.totalExtractedRuns + 1,
         totalKills: cur.totalKills + snap.kills,
@@ -1160,8 +1206,10 @@ export default function App() {
       extracted: true,
       kills: snap.kills,
       xpEarned,
+      salvageShards: shardReward,
       bankedLoot: banked,
       damageBySkill: snap.damageBySkill,
+      extractTier,
       levelBefore,
       levelAfter: updated.overallLevel,
       overallXp: updated.overallXp,
@@ -1184,6 +1232,7 @@ export default function App() {
   };
 
   const handleReturnHub = () => {
+    pendingRunSalvageRef.current = { xp: 0, shards: 0 };
     flushPendingCombatStats(true);
     simRef.current?.stopRun();
     if (arenaCanvasRef.current) {
@@ -1306,6 +1355,7 @@ export default function App() {
             <StarterSelectModal
               track={selectedTrack}
               onPick={handleStarterPicked}
+              onCancel={handleReturnHub}
             />
           )}
 
@@ -1354,13 +1404,12 @@ export default function App() {
                 setRunTray(nextTray);
                 const snap = computeBackpackSnapshot(nextGrid);
                 simRef.current?.updateBackpackSnapshot(snap, nextTray.length, nextGrid.length);
+                // Buffer mid-run salvage XP/Shards until extraction so hub items cannot be salvaged & kept via Retreat/Death
                 if ((salvageXp && salvageXp > 0) || (salvageShards && salvageShards > 0)) {
-                  updateProfile(
-                    grantOverallXp(
-                      profileRef.current,
-                      salvageXp ?? 0,
-                      salvageShards ?? Math.round((salvageXp ?? 0) * 0.45),
-                    ),
+                  pendingRunSalvageRef.current.xp += Math.max(0, salvageXp ?? 0);
+                  pendingRunSalvageRef.current.shards += Math.max(
+                    0,
+                    salvageShards ?? Math.round((salvageXp ?? 0) * 0.45),
                   );
                 }
               }}
@@ -1375,7 +1424,7 @@ export default function App() {
           {runState === 'Paused' && (
             <PauseModal
               profile={profile}
-              onChangeSettings={(patch) => updateProfile({ ...profile, ...patch })}
+              onChangeSettings={patchProfile}
               onResume={() => {
                 audioRef.current?.resumeTrack();
                 setRunState('Running');
@@ -1405,9 +1454,11 @@ export default function App() {
               track={selectedTrack}
               kills={endSummary.kills}
               xpEarned={endSummary.xpEarned}
+              salvageShards={endSummary.salvageShards}
               bankedLoot={endSummary.bankedLoot}
               damageBySkill={endSummary.damageBySkill}
               deathContext={endSummary.deathContext}
+              extractTier={endSummary.extractTier}
               levelBefore={endSummary.levelBefore}
               levelAfter={endSummary.levelAfter}
               overallXp={endSummary.overallXp}

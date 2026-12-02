@@ -340,65 +340,67 @@ export const GameHud: React.FC<GameHudProps> = ({
             </div>
           </div>
         )}
-      </div>
-
-      {/* EVENT BANNER */}
-      {hud.bannerText && (
-        <div className="pointer-events-none fixed left-1/2 top-32 z-30 w-[92%] max-w-sm -translate-x-1/2 text-center">
-          <div
-            className="stone-panel inline-block px-4 py-1.5"
-            style={{ boxShadow: '0 0 28px rgba(139, 92, 246, 0.3), 0 12px 28px rgba(0,0,0,0.78)' }}
-          >
-            <p className="font-glitch text-xs text-[#F5ECFF]">{hud.bannerText}</p>
-          </div>
-        </div>
-      )}
-
-      {/* BLOOD-OBSIDIAN RISK SHRINE OMEN PREVIEW & 2.5s STAND-IN-CIRCLE CHARGE */}
-      {hud.nearbyShrineOmen && (
-        <div className="pointer-events-none fixed left-1/2 top-44 z-30 w-[92%] max-w-sm -translate-x-1/2">
-          <div className="gothic-shrine-omen px-3.5 py-2.5 text-left">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-glitch text-xs font-bold tracking-wide text-[#FDE68A]">
-                {hud.nearbyShrineOmen.title}
-              </span>
-              <span className="font-mono-num text-[10px] font-extrabold text-[#FDA4AF]">
-                {hud.nearbyShrineOmen.inInnerRing
-                  ? `${(hud.nearbyShrineOmen.charge * hud.nearbyShrineOmen.chargeDuration).toFixed(1)}s / ${hud.nearbyShrineOmen.chargeDuration.toFixed(1)}s`
-                  : 'APPROACH'}
-              </span>
-            </div>
-            <div className="mt-1 space-y-0.5 text-[11px] leading-snug">
-              <div className="text-[#FDA4AF]">
-                <strong className="font-display text-[#FB7185]">CURSE:</strong>{' '}
-                {hud.nearbyShrineOmen.curseSummary}
-              </div>
-              <div className="text-[#BBF7D0]">
-                <strong className="font-display text-[#FDE68A]">REWARD:</strong>{' '}
-                {hud.nearbyShrineOmen.rewardSummary}
-              </div>
-            </div>
-            <div className="mt-2">
-              <div className="mb-1 flex items-center justify-between font-mono-num text-[9px] text-[#E5D7F8]">
-                <span>
-                  {hud.nearbyShrineOmen.inInnerRing
-                    ? 'Channeling Blood Rite — Hold position inside sigil'
-                    : 'Step inside the crimson circle & hold 2.5s to ignite'}
-                </span>
-                <span className="font-bold text-[#FDE68A]">
-                  {Math.round(hud.nearbyShrineOmen.charge * 100)}%
-                </span>
-              </div>
-              <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#14070D]">
+        {/* STACKED EVENT BANNER & RISK SHRINE OMEN BELOW TRACK TIMELINE & BOSS BAR (ZERO OVERLAP) */}
+        {(hud.bannerText || hud.nearbyShrineOmen) && (
+          <div className="pointer-events-none mt-1.5 flex flex-col items-center gap-1.5">
+            {hud.bannerText && (
+              <div className="w-[94%] max-w-sm text-center">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#E11D48] via-[#C084FC] to-[#FDE68A] transition-all duration-75"
-                  style={{ width: `${Math.round(hud.nearbyShrineOmen.charge * 100)}%` }}
-                />
+                  className="stone-panel inline-block px-4 py-1.5"
+                  style={{ boxShadow: '0 0 28px rgba(139, 92, 246, 0.3), 0 12px 28px rgba(0,0,0,0.78)' }}
+                >
+                  <p className="font-glitch text-xs text-[#F5ECFF]">{hud.bannerText}</p>
+                </div>
               </div>
-            </div>
+            )}
+
+            {hud.nearbyShrineOmen && (
+              <div className="w-[94%] max-w-sm">
+                <div className="gothic-shrine-omen px-3.5 py-2.5 text-left">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-glitch text-xs font-bold tracking-wide text-[#FDE68A]">
+                      {hud.nearbyShrineOmen.title}
+                    </span>
+                    <span className="font-mono-num text-[10px] font-extrabold text-[#FDA4AF]">
+                      {hud.nearbyShrineOmen.inInnerRing
+                        ? `${(hud.nearbyShrineOmen.charge * hud.nearbyShrineOmen.chargeDuration).toFixed(1)}s / ${hud.nearbyShrineOmen.chargeDuration.toFixed(1)}s`
+                        : 'APPROACH'}
+                    </span>
+                  </div>
+                  <div className="mt-1 space-y-0.5 text-[11px] leading-snug">
+                    <div className="text-[#FDA4AF]">
+                      <strong className="font-display text-[#FB7185]">CURSE:</strong>{' '}
+                      {hud.nearbyShrineOmen.curseSummary}
+                    </div>
+                    <div className="text-[#BBF7D0]">
+                      <strong className="font-display text-[#FDE68A]">REWARD:</strong>{' '}
+                      {hud.nearbyShrineOmen.rewardSummary}
+                    </div>
+                  </div>
+                  <div className="mt-2">
+                    <div className="mb-1 flex items-center justify-between font-mono-num text-[9px] text-[#E5D7F8]">
+                      <span>
+                        {hud.nearbyShrineOmen.inInnerRing
+                          ? 'Channeling Blood Rite — Hold position inside sigil'
+                          : 'Step inside the crimson circle & hold 2.5s to ignite'}
+                      </span>
+                      <span className="font-bold text-[#FDE68A]">
+                        {Math.round(hud.nearbyShrineOmen.charge * 100)}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#14070D]">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#E11D48] via-[#C084FC] to-[#FDE68A] transition-all duration-75"
+                        style={{ width: `${Math.round(hud.nearbyShrineOmen.charge * 100)}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* Thumbstick is rendered via GPU-composited zero-render layer in App.tsx */}
 

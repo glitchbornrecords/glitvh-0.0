@@ -59,9 +59,10 @@ export const ActiveBoostIcon: React.FC<ActiveBoostIconProps> = ({
         width: size,
         height: size,
         backgroundColor: '#06050D',
+        border: active ? `1.5px solid ${spec.color}70` : '1.5px solid rgba(196, 154, 108, 0.28)',
         boxShadow: active
-          ? `0 0 ${Math.round(size * 0.34)}px ${spec.color}42, inset 0 0 ${Math.round(size * 0.24)}px rgba(5,4,10,0.84)`
-          : 'inset 0 0 10px rgba(4,3,9,0.88)',
+          ? `0 0 ${Math.round(size * 0.34)}px ${spec.color}42, 0 2px 5px rgba(4,3,10,0.9), inset 0 0 ${Math.round(size * 0.24)}px rgba(5,4,10,0.84)`
+          : '0 2px 4px rgba(4,3,10,0.86), inset 0 0 10px rgba(4,3,9,0.88)',
         opacity: dimmed ? 0.52 : 1,
       }}
       title={spec.label}
@@ -80,10 +81,30 @@ export const ActiveBoostIcon: React.FC<ActiveBoostIconProps> = ({
         className="pointer-events-none absolute inset-0 rounded-full"
         style={{
           boxShadow: active
-            ? `inset 0 0 ${Math.max(5, Math.round(size * 0.2))}px rgba(5,4,10,0.86), inset 0 0 ${Math.max(2, Math.round(size * 0.08))}px ${spec.color}36`
+            ? `inset 0 0 ${Math.max(5, Math.round(size * 0.2))}px rgba(5,4,10,0.86), inset 0 0 ${Math.max(2, Math.round(size * 0.08))}px ${spec.color}44`
             : `inset 0 0 ${Math.max(5, Math.round(size * 0.22))}px rgba(5,4,10,0.92)`,
         }}
       />
+      {/* Subtle double-inked gothic filigree bezel accents at cardinal points */}
+      <svg
+        viewBox="0 0 40 40"
+        fill="none"
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 h-full w-full"
+      >
+        <circle
+          cx="20"
+          cy="20"
+          r="18.2"
+          stroke={active ? spec.color : '#C49A6C'}
+          strokeWidth="0.9"
+          strokeOpacity={active ? 0.45 : 0.22}
+        />
+        <circle cx="20" cy="2.1" r="1.2" fill={active ? spec.color : '#C49A6C'} fillOpacity={active ? 0.85 : 0.4} />
+        <circle cx="20" cy="37.9" r="1.2" fill={active ? spec.color : '#C49A6C'} fillOpacity={active ? 0.85 : 0.4} />
+        <circle cx="2.1" cy="20" r="1.2" fill={active ? spec.color : '#C49A6C'} fillOpacity={active ? 0.85 : 0.4} />
+        <circle cx="37.9" cy="20" r="1.2" fill={active ? spec.color : '#C49A6C'} fillOpacity={active ? 0.85 : 0.4} />
+      </svg>
     </span>
   );
 };

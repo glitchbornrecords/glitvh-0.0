@@ -1,0 +1,12 @@
+{
+  "name": "Crypt Extractor: GlitchBorn",
+  "short_name": "GlitchBorn",
+  "description": "Dark-comic 2.5D song-synced Glitchverse extraction crawler with Glitch-Grid relic stash, 84 synergies, Risk Shrines, and Lager Bot's Relic Forge.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "theme_color": "#08090D",
+  "background_color": "#08090D",
+  "categories": ["games", "entertainment"]
+}

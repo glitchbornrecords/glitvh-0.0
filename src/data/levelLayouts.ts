@@ -2,16 +2,16 @@
  * Unified Glitchverse 2.5D Interactive Arena Layouts
  *
  * Every level pairs a bespoke hand-painted dark-comic gothic battleground painting
- * with a 1:1 calibrated collision polygon, Y-sorted painted depth props, and an
- * exact pixel-locked extraction doorway mask:
- *   - Feed King ('painted_clifftop'): Painted-ink gothic clifftop courtyard over a
- *     misty twilight chasm — walk flush up to the stone cliff parapet, kite around
- *     Y-sorted broken mossy stone planters, and extract strictly inside the painted
- *     Northern Ruined Gothic Stone Archway.
- *   - Fateful ('painted_hospital'): Painted-ink gothic-noir stormy midnight Emergency
- *     Room ward framed by dark corridors & lightning-lit storm windows — walk flush
- *     to the tiled baseboards, weave around Y-sorted weathered hospital gurney beds,
- *     and extract strictly inside the painted Northern EXIT double doors.
+ * (with baked-in environmental obstacles) with a 1:1 UV-calibrated collision polygon,
+ * baked-in solid environmental boundaries, and a pixel-locked extraction doorway mask:
+ *   - Feed King ('painted_clifftop'): "Sunken Ossuary & Black-Water Causeway" —
+ *     irregular hourglass bastion + west ossuary lobe + east belfry alcove, bisected
+ *     by an uncrossable black-water creek spanned by two walkable stone arch bridges,
+ *     baked-in west stone well, and grand northern gothic extraction archway.
+ *   - Fateful ('painted_hospital'): "Fractured Midnight Trauma Ward" —
+ *     irregular dogleg hospital ward + SW shattered ambulance bay + east triage wing,
+ *     baked-in central octagonal nurses' station island, west collapsed cyan/purple MRI
+ *     hazard crater, east wrecked stretcher barricade, and rebuilt gothic EXIT double doors.
  */
 
 import { BiomeVisualTheme } from '../engine/GothicUnitSprites';
@@ -32,12 +32,22 @@ export interface LevelRoomNode {
 
 export interface LevelObstacleSpec {
   id: string;
-  kind: 'broken_planter' | 'hospital_bed';
+  kind:
+    | 'broken_planter'
+    | 'hospital_bed'
+    | 'baked_creek'
+    | 'baked_well'
+    | 'baked_desk'
+    | 'baked_mri_pit'
+    | 'baked_barricade'
+    | 'baked_wall';
   x: number;
   y: number;
   halfW: number;
   halfH: number;
-  /** Selects visual variant (0 or 1) from the unified painted-ink depth prop sheet */
+  /** Human-readable landmark label for baked environmental obstacles */
+  label?: string;
+  /** Legacy visual variant selector kept for compatibility */
   variant?: 0 | 1;
   flipX?: boolean;
 }
@@ -101,142 +111,220 @@ export interface HandcraftedLevelLayout {
   runeAccent: string;
 }
 
+const ARENA_WORLD_W = 112;
+const ARENA_WORLD_H = 76.8;
+
+function uvToWorld(
+  u: number,
+  v: number,
+  worldW = ARENA_WORLD_W,
+  worldH = ARENA_WORLD_H,
+): LevelPoint {
+  return {
+    x: Number(((u - 0.5) * worldW).toFixed(2)),
+    y: Number(((v - 0.5) * worldH).toFixed(2)),
+  };
+}
+
+function uvPolyToWorld(
+  uvs: ReadonlyArray<readonly [number, number]>,
+  worldW = ARENA_WORLD_W,
+  worldH = ARENA_WORLD_H,
+): LevelPoint[] {
+  return uvs.map(([u, v]) => uvToWorld(u, v, worldW, worldH));
+}
+
+function uvBoxToObstacle(
+  id: string,
+  kind: LevelObstacleSpec['kind'],
+  uMin: number,
+  uMax: number,
+  vMin: number,
+  vMax: number,
+  label: string,
+  worldW = ARENA_WORLD_W,
+  worldH = ARENA_WORLD_H,
+): LevelObstacleSpec {
+  return {
+    id,
+    kind,
+    label,
+    x: Number((((uMin + uMax) * 0.5 - 0.5) * worldW).toFixed(2)),
+    y: Number((((vMin + vMax) * 0.5 - 0.5) * worldH).toFixed(2)),
+    halfW: Number((((uMax - uMin) * 0.5) * worldW).toFixed(2)),
+    halfH: Number((((vMax - vMin) * 0.5) * worldH).toFixed(2)),
+  };
+}
+
 export const HANDCRAFTED_LEVELS: Record<string, HandcraftedLevelLayout> = {
   // =========================================================================
-  // ARCHIVE 01: FEED KING — PAINTED-INK GOTHIC CLIFFTOP COURTYARD
-  // 1:1 calibrated to arena_feed_king_clifftop painting:
+  // ARCHIVE 01: FEED KING — SUNKEN OSSUARY & BLACK-WATER CAUSEWAY (v2)
+  // 1:1 UV-calibrated to arena_feed_king_clifftop_v2.jpg:
   //   wx = (u - 0.5) * 112,  wy = (v - 0.5) * 76.8
-  // Walk flush up to every stone cliff parapet edge, kite around painted-ink
-  // broken stone planters, and extract strictly inside the northern stone arch.
+  // Irregular hourglass bastion + west ossuary lobe + east belfry alcove,
+  // bisected by an uncrossable black-water creek spanned by two walkable
+  // stone arch bridges (u≈0.30..0.38 & u≈0.63..0.72), baked-in west stone well,
+  // and grand northern gothic extraction archway.
   // =========================================================================
   track_01_feed_king: {
     trackId: 'track_01_feed_king',
-    arenaName: 'Chasm Clifftop Courtyard',
+    arenaName: 'Sunken Ossuary & Black-Water Causeway',
     renderMode: 'painted_clifftop',
     biomeTheme: 'feed_king',
-    maxRadius: 42,
-    spawnPoint: { x: 0.0, y: 2.0 },
-    landscapeWorldW: 112,
-    landscapeWorldH: 76.8,
-    // Traced 1:1 along the painted inner stone parapet border & northern archway threshold
-    boundaryPolygon: [
-      { x: -26.0, y: -15.4 },
-      { x: -5.8, y: -15.4 },
-      { x: -3.4, y: -16.7 },
-      { x: 3.4, y: -16.7 },
-      { x: 5.8, y: -15.4 },
-      { x: 26.3, y: -15.4 },
-      { x: 34.2, y: 20.6 },
-      { x: -34.2, y: 20.6 },
-    ],
+    maxRadius: 48,
+    spawnPoint: uvToWorld(0.5, 0.76),
+    landscapeWorldW: ARENA_WORLD_W,
+    landscapeWorldH: ARENA_WORLD_H,
+    // Irregular outer floor polygon traced 1:1 to arena_feed_king_clifftop_v2.jpg
+    // Dead rubble corners on NW well & NE belfry trimmed cleanly; both alcoves hold Risk Shrines & Reliquary Chests
+    boundaryPolygon: uvPolyToWorld([
+      [0.4, 0.21],
+      [0.6, 0.21],
+      [0.68, 0.27],
+      [0.74, 0.46],
+      [0.86, 0.54],
+      [0.9, 0.6],
+      [0.86, 0.71],
+      [0.79, 0.78],
+      [0.65, 0.81],
+      [0.6, 0.89],
+      [0.4, 0.89],
+      [0.35, 0.81],
+      [0.17, 0.78],
+      [0.1, 0.62],
+      [0.09, 0.5],
+      [0.12, 0.42],
+      [0.21, 0.4],
+      [0.28, 0.31],
+      [0.35, 0.23],
+    ]),
     rooms: [
       {
-        id: 'central_plaza',
-        name: 'Grand Rune Courtyard',
-        cx: 0.0,
-        cy: 2.0,
-        safeRadius: 10.5,
-        neighbors: ['north_archway', 'west_overlook', 'east_overlook', 'south_precipice'],
+        id: 'south_courtyard',
+        name: 'South Ossuary Courtyard',
+        ...(() => {
+          const p = uvToWorld(0.5, 0.76);
+          return { cx: p.x, cy: p.y };
+        })(),
+        safeRadius: 9.5,
+        neighbors: ['west_bridge', 'east_bridge', 'west_ossuary', 'east_belfry'],
       },
       {
-        id: 'north_archway',
-        name: 'Northern Stone Archway',
-        cx: 0.0,
-        cy: -11.5,
-        safeRadius: 7.5,
-        neighbors: ['central_plaza', 'west_overlook', 'east_overlook'],
+        id: 'north_sanctum',
+        name: 'Northern Archway Sanctum',
+        ...(() => {
+          const p = uvToWorld(0.5, 0.34);
+          return { cx: p.x, cy: p.y };
+        })(),
+        safeRadius: 8.0,
+        neighbors: ['west_bridge', 'east_bridge'],
       },
       {
-        id: 'west_overlook',
-        name: 'West Chasm Parapet',
-        cx: -23.5,
-        cy: 2.5,
-        safeRadius: 7.5,
-        neighbors: ['central_plaza', 'north_archway', 'south_precipice'],
+        id: 'west_bridge',
+        name: 'West Causeway Bridge',
+        ...(() => {
+          const p = uvToWorld(0.345, 0.5);
+          return { cx: p.x, cy: p.y };
+        })(),
+        safeRadius: 5.5,
+        neighbors: ['south_courtyard', 'north_sanctum', 'west_ossuary'],
       },
       {
-        id: 'east_overlook',
-        name: 'East Chasm Parapet',
-        cx: 23.5,
-        cy: 2.5,
-        safeRadius: 7.5,
-        neighbors: ['central_plaza', 'north_archway', 'south_precipice'],
+        id: 'east_bridge',
+        name: 'East Causeway Bridge',
+        ...(() => {
+          const p = uvToWorld(0.67, 0.5);
+          return { cx: p.x, cy: p.y };
+        })(),
+        safeRadius: 5.5,
+        neighbors: ['south_courtyard', 'north_sanctum', 'east_belfry'],
       },
       {
-        id: 'south_precipice',
-        name: 'South Cliff Overlook',
-        cx: 0.0,
-        cy: 15.5,
-        safeRadius: 8.5,
-        neighbors: ['central_plaza', 'west_overlook', 'east_overlook'],
+        id: 'west_ossuary',
+        name: 'West Ossuary Lobe',
+        ...(() => {
+          const p = uvToWorld(0.21, 0.64);
+          return { cx: p.x, cy: p.y };
+        })(),
+        safeRadius: 7.0,
+        neighbors: ['south_courtyard', 'west_bridge'],
+      },
+      {
+        id: 'east_belfry',
+        name: 'East Belfry Alcove',
+        ...(() => {
+          const p = uvToWorld(0.81, 0.6);
+          return { cx: p.x, cy: p.y };
+        })(),
+        safeRadius: 7.0,
+        neighbors: ['south_courtyard', 'east_bridge'],
       },
     ],
-    // Four Y-sorted painted-ink broken gothic stone planters leaving generous kiting lanes
+    // Baked-in impassable environmental boundaries (both bridges u≈0.30..0.38 & u≈0.63..0.72 cleanly walkable)
     obstacles: [
-      {
-        id: 'fk_planter_nw',
-        kind: 'broken_planter',
-        x: -14.2,
-        y: -5.4,
-        halfW: 3.1,
-        halfH: 1.75,
-        variant: 0,
-      },
-      {
-        id: 'fk_planter_ne',
-        kind: 'broken_planter',
-        x: 14.2,
-        y: -5.4,
-        halfW: 3.1,
-        halfH: 1.75,
-        variant: 1,
-        flipX: true,
-      },
-      {
-        id: 'fk_planter_sw',
-        kind: 'broken_planter',
-        x: -16.2,
-        y: 9.8,
-        halfW: 3.1,
-        halfH: 1.75,
-        variant: 1,
-      },
-      {
-        id: 'fk_planter_se',
-        kind: 'broken_planter',
-        x: 16.2,
-        y: 9.8,
-        halfW: 3.1,
-        halfH: 1.75,
-        variant: 0,
-        flipX: true,
-      },
+      uvBoxToObstacle(
+        'fk_center_creek',
+        'baked_creek',
+        0.39,
+        0.63,
+        0.48,
+        0.61,
+        'Black-Water Creek',
+      ),
+      uvBoxToObstacle(
+        'fk_west_creek_bend',
+        'baked_creek',
+        0.23,
+        0.3,
+        0.33,
+        0.46,
+        'Creek Chasm',
+      ),
+      uvBoxToObstacle(
+        'fk_east_creek_bend',
+        'baked_creek',
+        0.71,
+        0.78,
+        0.33,
+        0.46,
+        'Creek Chasm',
+      ),
+      uvBoxToObstacle(
+        'fk_ossuary_well',
+        'baked_well',
+        0.135,
+        0.195,
+        0.445,
+        0.525,
+        'Ossuary Well',
+      ),
     ],
-    // Pixel-locked to the painted Northern Ruined Gothic Stone Archway opening
+    // Pixel-locked to the grand northern gothic archway in arena_feed_king_clifftop_v2.jpg
     extractionArch: {
       kind: 'stone_arch',
       anchorX: 0.0,
-      anchorY: -15.05,
-      apertureW: 6.9,
-      apertureH: 16.6,
-      uMin: 0.469,
-      uMax: 0.531,
-      vTop: 0.088,
-      vBottom: 0.304,
+      anchorY: Number(((0.208 - 0.5) * ARENA_WORLD_H).toFixed(2)),
+      apertureW: Number((0.08 * ARENA_WORLD_W).toFixed(2)),
+      apertureH: Number((0.145 * ARENA_WORLD_H).toFixed(2)),
+      uMin: 0.46,
+      uMax: 0.54,
+      vTop: 0.063,
+      vBottom: 0.208,
       triggerX: 0.0,
-      triggerY: -12.6,
+      triggerY: Number(((0.255 - 0.5) * ARENA_WORLD_H).toFixed(2)),
       label: 'Archway Extraction',
     },
     shrinePads: [
-      { x: -24.5, y: 2.5 },
-      { x: 24.5, y: 2.5 },
+      uvToWorld(0.19, 0.56),
+      uvToWorld(0.82, 0.6),
+      uvToWorld(0.5, 0.34),
     ],
     chestAlcoves: [
-      { x: 0.0, y: 16.4, isBossChest: true },
-      { x: -25.8, y: 15.2 },
-      { x: -21.8, y: -11.4 },
-      { x: 25.8, y: 15.2 },
-      { x: 21.8, y: -11.4 },
+      { ...uvToWorld(0.5, 0.82), isBossChest: true },
+      uvToWorld(0.15, 0.58),
+      uvToWorld(0.84, 0.63),
+      uvToWorld(0.37, 0.29),
+      uvToWorld(0.63, 0.29),
     ],
     abyssInnerColor: '#160E28',
     abyssOuterColor: '#05040A',
@@ -245,149 +333,180 @@ export const HANDCRAFTED_LEVELS: Record<string, HandcraftedLevelLayout> = {
   },
 
   // =========================================================================
-  // ARCHIVE 02: FATEFUL — PAINTED-INK STORMY NIGHT EMERGENCY ROOM WARD
-  // 1:1 calibrated to arena_fateful_hospital painting:
+  // ARCHIVE 02: FATEFUL — FRACTURED MIDNIGHT TRAUMA WARD (v2)
+  // 1:1 UV-calibrated to arena_fateful_hospital_v2.jpg:
   //   wx = (u - 0.5) * 112,  wy = (v - 0.5) * 76.8
-  // Walk flush up to the tiled ward baseboards, weave around painted-ink
-  // hospital gurney beds & IV poles, and extract strictly inside the EXIT doors.
+  // Irregular dogleg hospital ward + SW shattered ambulance bay + east triage wing,
+  // baked-in central octagonal nurses' station island, west collapsed MRI crater,
+  // east wrecked stretcher barricade, and rebuilt gothic steel-and-stone EXIT doors.
   // =========================================================================
   track_02_fateful: {
     trackId: 'track_02_fateful',
-    arenaName: 'Stormy Emergency Room Ward',
+    arenaName: 'Fractured Midnight Trauma Ward',
     renderMode: 'painted_hospital',
     biomeTheme: 'fateful',
-    maxRadius: 46,
-    spawnPoint: { x: 0.0, y: 6.5 },
-    landscapeWorldW: 112,
-    landscapeWorldH: 76.8,
-    // Traced 1:1 along the painted checkered-tile interior baseboards & south entry alcove
-    boundaryPolygon: [
-      { x: -26.0, y: -14.4 },
-      { x: -9.4, y: -14.4 },
-      { x: -5.8, y: -15.0 },
-      { x: 5.8, y: -15.0 },
-      { x: 9.4, y: -14.4 },
-      { x: 26.0, y: -14.4 },
-      { x: 37.6, y: 27.5 },
-      { x: 8.1, y: 27.5 },
-      { x: 7.8, y: 30.1 },
-      { x: -7.8, y: 30.1 },
-      { x: -8.1, y: 27.5 },
-      { x: -37.6, y: 27.5 },
-    ],
+    maxRadius: 52,
+    spawnPoint: uvToWorld(0.5, 0.76),
+    landscapeWorldW: ARENA_WORLD_W,
+    landscapeWorldH: ARENA_WORLD_H,
+    // Irregular dogleg outer floor polygon traced 1:1 to arena_fateful_hospital_v2.jpg
+    // SW bay east wall blown open into a wide walkable breach for continuous grand-loop kiting;
+    // east triage wing tuned as a playable choke-point loop around the wrecked stretcher
+    boundaryPolygon: uvPolyToWorld([
+      [0.11, 0.27],
+      [0.36, 0.27],
+      [0.64, 0.27],
+      [0.87, 0.27],
+      [0.91, 0.46],
+      [0.92, 0.67],
+      [0.61, 0.68],
+      [0.61, 0.9],
+      [0.1, 0.9],
+      [0.12, 0.68],
+      [0.06, 0.61],
+      [0.08, 0.4],
+    ]),
     rooms: [
       {
-        id: 'er_central_aisle',
-        name: 'Central Trauma Atrium',
-        cx: 0.0,
-        cy: 6.5,
-        safeRadius: 11.5,
-        neighbors: ['emergency_bay', 'west_ward', 'east_ward', 'south_corridor'],
+        id: 'south_trauma_hall',
+        name: 'South Trauma Hall',
+        ...(() => {
+          const p = uvToWorld(0.49, 0.78);
+          return { cx: p.x, cy: p.y };
+        })(),
+        safeRadius: 9.5,
+        neighbors: ['west_aisle', 'east_aisle', 'sw_ambulance_bay'],
       },
       {
-        id: 'emergency_bay',
-        name: 'Emergency Exit Threshold',
-        cx: 0.0,
-        cy: -10.5,
+        id: 'north_exit_corridor',
+        name: 'Gothic Exit Threshold',
+        ...(() => {
+          const p = uvToWorld(0.5, 0.325);
+          return { cx: p.x, cy: p.y };
+        })(),
+        safeRadius: 6.5,
+        neighbors: ['west_aisle', 'east_aisle'],
+      },
+      {
+        id: 'west_aisle',
+        name: 'West MRI Corridor',
+        ...(() => {
+          const p = uvToWorld(0.355, 0.5);
+          return { cx: p.x, cy: p.y };
+        })(),
+        safeRadius: 6.5,
+        neighbors: ['south_trauma_hall', 'north_exit_corridor', 'sw_ambulance_bay'],
+      },
+      {
+        id: 'sw_ambulance_bay',
+        name: 'Breached Ambulance Bay',
+        ...(() => {
+          const p = uvToWorld(0.22, 0.8);
+          return { cx: p.x, cy: p.y };
+        })(),
         safeRadius: 7.5,
-        neighbors: ['er_central_aisle', 'west_ward', 'east_ward'],
+        neighbors: ['west_aisle', 'south_trauma_hall'],
       },
       {
-        id: 'west_ward',
-        name: 'West Triage Wing',
-        cx: -24.5,
-        cy: 6.5,
-        safeRadius: 8.0,
-        neighbors: ['er_central_aisle', 'emergency_bay', 'south_corridor'],
+        id: 'east_aisle',
+        name: 'East Station Corridor',
+        ...(() => {
+          const p = uvToWorld(0.64, 0.52);
+          return { cx: p.x, cy: p.y };
+        })(),
+        safeRadius: 6.5,
+        neighbors: ['south_trauma_hall', 'north_exit_corridor', 'east_triage_wing'],
       },
       {
-        id: 'east_ward',
-        name: 'East Sconce Wing',
-        cx: 24.5,
-        cy: 6.5,
-        safeRadius: 8.0,
-        neighbors: ['er_central_aisle', 'emergency_bay', 'south_corridor'],
-      },
-      {
-        id: 'south_corridor',
-        name: 'Southern Entry Alcove',
-        cx: 0.0,
-        cy: 22.5,
-        safeRadius: 8.5,
-        neighbors: ['er_central_aisle', 'west_ward', 'east_ward'],
+        id: 'east_triage_wing',
+        name: 'East Triage Choke Wing',
+        ...(() => {
+          const p = uvToWorld(0.81, 0.58);
+          return { cx: p.x, cy: p.y };
+        })(),
+        safeRadius: 7.5,
+        neighbors: ['east_aisle', 'north_exit_corridor'],
       },
     ],
-    // Four Y-sorted painted-ink weathered gothic hospital gurney beds & IV stands
+    // Baked-in impassable environmental boundaries leaving wide continuous kiting loops & playable choke points
     obstacles: [
-      {
-        id: 'er_bed_nw',
-        kind: 'hospital_bed',
-        x: -14.2,
-        y: -3.2,
-        halfW: 3.0,
-        halfH: 1.7,
-        variant: 1,
-      },
-      {
-        id: 'er_bed_ne',
-        kind: 'hospital_bed',
-        x: 14.2,
-        y: -3.2,
-        halfW: 3.0,
-        halfH: 1.7,
-        variant: 0,
-        flipX: true,
-      },
-      {
-        id: 'er_bed_sw',
-        kind: 'hospital_bed',
-        x: -17.5,
-        y: 14.5,
-        halfW: 3.0,
-        halfH: 1.7,
-        variant: 0,
-      },
-      {
-        id: 'er_bed_se',
-        kind: 'hospital_bed',
-        x: 17.5,
-        y: 14.5,
-        halfW: 3.0,
-        halfH: 1.7,
-        variant: 1,
-        flipX: true,
-      },
+      uvBoxToObstacle(
+        'er_nurses_station',
+        'baked_desk',
+        0.415,
+        0.59,
+        0.38,
+        0.615,
+        'Nurses Station',
+      ),
+      uvBoxToObstacle(
+        'er_mri_pit',
+        'baked_mri_pit',
+        0.135,
+        0.295,
+        0.35,
+        0.54,
+        'Collapsed MRI Pit',
+      ),
+      uvBoxToObstacle(
+        'er_triage_barricade',
+        'baked_barricade',
+        0.72,
+        0.825,
+        0.4,
+        0.485,
+        'Triage Barricade',
+      ),
+      uvBoxToObstacle(
+        'er_sw_arch_wall_left',
+        'baked_wall',
+        0.115,
+        0.195,
+        0.615,
+        0.675,
+        'Ward Arch Wall',
+      ),
+      uvBoxToObstacle(
+        'er_sw_arch_wall_right',
+        'baked_wall',
+        0.275,
+        0.325,
+        0.615,
+        0.675,
+        'Breached Arch Pillar',
+      ),
     ],
-    // Pixel-locked to the painted Northern EXIT steel-and-wired-glass double doors
+    // Pixel-locked to the rebuilt gothic steel-and-stone EXIT double doors in arena_fateful_hospital_v2.jpg
     extractionArch: {
       kind: 'er_doors',
       anchorX: 0.0,
-      anchorY: -14.75,
-      apertureW: 10.5,
-      apertureH: 12.1,
-      uMin: 0.453,
-      uMax: 0.547,
-      vTop: 0.151,
-      vBottom: 0.308,
+      anchorY: Number(((0.268 - 0.5) * ARENA_WORLD_H).toFixed(2)),
+      apertureW: Number((0.114 * ARENA_WORLD_W).toFixed(2)),
+      apertureH: Number((0.14 * ARENA_WORLD_H).toFixed(2)),
+      uMin: 0.444,
+      uMax: 0.558,
+      vTop: 0.128,
+      vBottom: 0.268,
       triggerX: 0.0,
-      triggerY: -11.2,
-      label: 'Emergency Exit',
+      triggerY: Number(((0.325 - 0.5) * ARENA_WORLD_H).toFixed(2)),
+      label: 'Gothic Exit Doors',
     },
     shrinePads: [
-      { x: -24.8, y: 6.5 },
-      { x: 24.8, y: 6.5 },
+      uvToWorld(0.355, 0.5),
+      uvToWorld(0.81, 0.58),
+      uvToWorld(0.49, 0.78),
     ],
     chestAlcoves: [
-      { x: 0.0, y: 23.2, isBossChest: true },
-      { x: -28.5, y: 21.8 },
-      { x: 28.5, y: 21.8 },
-      { x: -21.2, y: -10.2 },
-      { x: 21.2, y: -10.2 },
+      { ...uvToWorld(0.48, 0.84), isBossChest: true },
+      uvToWorld(0.18, 0.59),
+      uvToWorld(0.84, 0.6),
+      uvToWorld(0.22, 0.31),
+      uvToWorld(0.78, 0.32),
     ],
     abyssInnerColor: '#0B1620',
     abyssOuterColor: '#04060B',
-    cliffRimGlow: 'rgba(74, 222, 128, 0.32)',
-    runeAccent: '#4ADE80',
+    cliffRimGlow: 'rgba(168, 85, 247, 0.32)',
+    runeAccent: '#C084FC',
   },
 };
 
@@ -751,14 +870,16 @@ export function getPolygonRadiusAtAngle(theta: number, poly: LevelPoint[]): numb
 
 /**
  * Picks a perimeter edge point at an engaging mid-range distance from the hero
- * so Edge Incursion packs visibly erupt from the cliff rim or ward walls!
+ * by sampling along EVERY polygon edge (not just vertices!) so Edge Incursion packs
+ * visibly erupt naturally around the full irregular cliff rim or ward perimeter.
  */
 export function pickJaggedEdgeIncursionPoint(
   poly: LevelPoint[],
   heroX: number,
   heroY: number,
 ): { edgeX: number; edgeY: number; spawnX: number; spawnY: number; inwardAngle: number } {
-  if (poly.length < 3) {
+  const n = poly.length;
+  if (n < 3) {
     const a = Math.random() * Math.PI * 2;
     return {
       edgeX: heroX + Math.cos(a) * 14,
@@ -769,27 +890,63 @@ export function pickJaggedEdgeIncursionPoint(
     };
   }
 
-  const candidates: Array<{ pt: LevelPoint; d: number }> = [];
-  for (const pt of poly) {
-    const d = Math.hypot(pt.x - heroX, pt.y - heroY);
-    if (d >= 8.5 && d <= 20.5) {
-      candidates.push({ pt, d });
+  interface EdgeSample {
+    x: number;
+    y: number;
+    nx: number;
+    ny: number;
+    d: number;
+  }
+
+  const allSamples: EdgeSample[] = [];
+  const idealCandidates: EdgeSample[] = [];
+
+  for (let i = 0; i < n; i += 1) {
+    const a = poly[i];
+    const b = poly[(i + 1) % n];
+    const ex = b.x - a.x;
+    const ey = b.y - a.y;
+    const edgeLen = Math.hypot(ex, ey);
+    if (edgeLen < 1e-3) continue;
+
+    // Compute inward-pointing unit normal for this perimeter segment
+    let nx = -ey / edgeLen;
+    let ny = ex / edgeLen;
+    const midX = (a.x + b.x) * 0.5;
+    const midY = (a.y + b.y) * 0.5;
+    if (!isPointInsidePolygon(midX + nx * 0.35, midY + ny * 0.35, poly)) {
+      nx = -nx;
+      ny = -ny;
+    }
+
+    const steps = Math.max(1, Math.ceil(edgeLen / 5.0));
+    for (let s = 0; s < steps; s += 1) {
+      const t = (s + 0.15 + Math.random() * 0.7) / steps;
+      const sx = a.x + ex * t;
+      const sy = a.y + ey * t;
+      const d = Math.hypot(sx - heroX, sy - heroY);
+      const sample: EdgeSample = { x: sx, y: sy, nx, ny, d };
+      allSamples.push(sample);
+      if (d >= 9.0 && d <= 23.5) {
+        idealCandidates.push(sample);
+      }
     }
   }
 
   const chosen =
-    candidates.length > 0
-      ? candidates[Math.floor(Math.random() * candidates.length)].pt
-      : poly.reduce((best, pt) => {
-          const dBest = Math.abs(Math.hypot(best.x - heroX, best.y - heroY) - 13);
-          const dCur = Math.abs(Math.hypot(pt.x - heroX, pt.y - heroY) - 13);
-          return dCur < dBest ? pt : best;
-        }, poly[0]);
+    idealCandidates.length > 0
+      ? idealCandidates[Math.floor(Math.random() * idealCandidates.length)]
+      : allSamples.reduce((best, cur) => {
+          const dBest = Math.abs(best.d - 14.5);
+          const dCur = Math.abs(cur.d - 14.5);
+          return dCur < dBest ? cur : best;
+        }, allSamples[0] ?? { x: poly[0].x, y: poly[0].y, nx: 0, ny: 1, d: 14 });
 
+  // Pull spawn point cleanly inside the polygon along the edge's inward normal
   const inwardAngle = Math.atan2(heroY - chosen.y, heroX - chosen.x);
   const pulled = resolvePolygonBoundaryCollision(
-    chosen.x + Math.cos(inwardAngle) * 1.4,
-    chosen.y + Math.sin(inwardAngle) * 1.4,
+    chosen.x + chosen.nx * 1.6,
+    chosen.y + chosen.ny * 1.6,
     1.35,
     poly,
   );

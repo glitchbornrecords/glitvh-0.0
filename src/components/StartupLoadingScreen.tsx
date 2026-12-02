@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { PlayerProfile } from '../data/types';
 import { CURRENT_BUILD, RELEASE_NOTES } from '../data/releaseNotes';
@@ -10,6 +10,38 @@ import campClifftopUrl from '../assets/images/gl_sanctuary_clifftop_179623435874
 interface StartupLoadingScreenProps {
   profile: PlayerProfile;
   onEnter: () => void;
+}
+
+/**
+ * Synchronously unlocks WebAudio inside the user click gesture before any async fade timeout.
+ */
+function unlockWebAudioSync(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    const buffer = ctx.createBuffer(1, 1, 22050);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    source.start(0);
+    source.onended = () => {
+      try {
+        source.disconnect();
+      } catch {
+        // ignore
+      }
+      void ctx.close().catch(() => {});
+    };
+  } catch {
+    // Ignore restricted WebAudio environments
+  }
 }
 
 function preloadImage(src: string): Promise<void> {
@@ -42,6 +74,16 @@ export const StartupLoadingScreen: React.FC<StartupLoadingScreenProps> = ({
   const [exiting, setExiting] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
   const [splashLoaded, setSplashLoaded] = useState(false);
+  const exitTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (exitTimerRef.current !== null) {
+        window.clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -108,8 +150,11 @@ export const StartupLoadingScreen: React.FC<StartupLoadingScreenProps> = ({
 
   const handleEnter = () => {
     if (!ready || exiting) return;
+    // Synchronously unlock WebAudio inside the click gesture before the 220ms fade timeout
+    unlockWebAudioSync();
     setExiting(true);
-    window.setTimeout(() => {
+    exitTimerRef.current = window.setTimeout(() => {
+      exitTimerRef.current = null;
       onEnter();
     }, 220);
   };

@@ -780,6 +780,763 @@ export function findAllMergeOpportunities(
   return opps;
 }
 
+export const FEATURE_AUTO_SYNERGY_PAYWALL = false;
+
+export function isAutoSynergyUnlocked(hasSupporterPass?: boolean): boolean {
+  if (!FEATURE_AUTO_SYNERGY_PAYWALL) return true;
+  return Boolean(hasSupporterPass);
+}
+
+interface UniqueRotationSpec {
+  rotation: number;
+  cells: GridCell[];
+  width: number;
+  height: number;
+}
+
+interface SolverCandidate {
+  item: BackpackItemInstance;
+  tag: string;
+  targetTag: string | null;
+  hasAdjStats: boolean;
+  hasAdjSkill: boolean;
+  hasAllMagic: boolean;
+  cellCount: number;
+  intrinsicScore: number;
+  wasEquipped: boolean;
+  rotations: UniqueRotationSpec[];
+}
+
+function getUniqueRotationsForItem(itemId: string): UniqueRotationSpec[] {
+  const def = ITEM_DEF_MAP[itemId];
+  if (!def || def.cells.length === 0) return [];
+  const seen = new Set<string>();
+  const specs: UniqueRotationSpec[] = [];
+  for (let rot = 0; rot < 4; rot += 1) {
+    const cells = getRotatedCells(def.cells, rot);
+    const sig = cells
+      .map((c) => `${c.x},${c.y}`)
+      .sort()
+      .join(';');
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    const bounds = getFootprintBounds(cells);
+    specs.push({ rotation: rot, cells, width: bounds.width, height: bounds.height });
+  }
+  return specs;
+}
+
+function computeItemIntrinsicScore(item: BackpackItemInstance): number {
+  const def = ITEM_DEF_MAP[item.itemId];
+  if (!def) return 0;
+
+  const rarityW = RARITY_SORT_WEIGHT[item.rarity] ?? 1;
+  const itemLv = getItemLevel(item);
+  const tierMult = getTierMultiplier(item.tier);
+  const iLvMult = getItemLevelStatMultiplier(itemLv);
+
+  let score = rarityW * 30 + item.tier * 18 + itemLv * 6;
+
+  // Base stat value
+  for (const [k, v] of Object.entries(def.baseStats)) {
+    if (!v) continue;
+    const scaled =
+      k === 'resistance'
+        ? v * Math.pow(1.14, item.tier - 1) * Math.min(1.5, iLvMult)
+        : v * tierMult * iLvMult;
+    const weight =
+      k === 'physAtk' || k === 'magicAtk'
+        ? 1.5
+        : k === 'critChance' || k === 'cooldownReduction' || k === 'attackSpeed'
+          ? 2.2
+          : k === 'maxHp' || k === 'maxMp'
+            ? 0.35
+            : 1.1;
+    score += scaled * weight;
+  }
+
+  // Skill bonuses
+  if (def.skillBonusId && def.baseSkillLevels) {
+    const maxSkill = getItemLevelMaxSkillBonus(itemLv);
+    const tierAdd = item.tier >= 5 ? 2 : item.tier >= 3 ? 1 : 0;
+    score += Math.min(maxSkill, def.baseSkillLevels + tierAdd) * 24;
+  }
+  if (def.allMagicSkillBonus) {
+    score += 36;
+  }
+
+  // Affixes
+  for (const af of item.affixes) {
+    if (af.skillId) {
+      score += Math.min(getItemLevelMaxSkillBonus(itemLv), af.value) * 22;
+    } else if (af.statKey) {
+      const w = af.isPercent ? 1.8 : af.statKey === 'maxHp' || af.statKey === 'maxMp' ? 0.35 : 1.2;
+      score += af.value * w;
+    }
+  }
+
+  // Mythic power bonus
+  if (item.mythicPowerId || (item.rarity === 'Mythic' && def.mythicPowerId)) {
+    score += 65;
+  }
+
+  return score;
+}
+
+function computeSnapshotEffectiveScore(grid: BackpackItemInstance[]): {
+  resonanceCount: number;
+  score: number;
+} {
+  const snap = computeBackpackSnapshot(grid);
+  let skillSum = 0;
+  for (const lv of Object.values(snap.skillBonuses)) {
+    skillSum += lv ?? 0;
+  }
+  const statScore =
+    snap.physAtk * 1.6 +
+    snap.magicAtk * 1.6 +
+    snap.maxHp * 0.32 +
+    snap.maxMp * 0.25 +
+    snap.hpRegen * 2.5 +
+    snap.mpRegen * 3.0 +
+    snap.critChance * 2.6 +
+    snap.critDamage * 1.2 +
+    snap.attackSpeed * 2.2 +
+    snap.resistance * 2.0 +
+    snap.areaScale * 1.5 +
+    snap.cooldownReduction * 3.2 +
+    snap.boostPower * 1.5 +
+    snap.moveSpeed * 1.4 +
+    skillSum * 28 +
+    snap.activeMythicPowers.length * 70;
+
+  const resonanceScore =
+    snap.activeAdjacencyLinks * 145 +
+    snap.resonanceTier * 110 +
+    snap.resonanceSynergyPct * 4 +
+    snap.resonanceComboPct * 3;
+
+  return {
+    resonanceCount: snap.activeAdjacencyLinks,
+    score: Math.round(statScore + resonanceScore),
+  };
+}
+
+interface PlacedEntry {
+  candIdx: number;
+  originX: number;
+  originY: number;
+  rotation: number;
+  cells: GridCell[];
+}
+
+interface SolverBoardState {
+  cols: number;
+  rows: number;
+  grid: Int16Array; // -1 = empty, else index in `placed`
+  placed: PlacedEntry[];
+  placedCandMask: Uint8Array;
+  linkCount: number;
+  intrinsicSum: number;
+}
+
+function createSolverBoard(cols: number, rows: number, candCount: number): SolverBoardState {
+  const grid = new Int16Array(cols * rows);
+  grid.fill(-1);
+  return {
+    cols,
+    rows,
+    grid,
+    placed: [],
+    placedCandMask: new Uint8Array(candCount),
+    linkCount: 0,
+    intrinsicSum: 0,
+  };
+}
+
+function cloneSolverBoard(state: SolverBoardState): SolverBoardState {
+  return {
+    cols: state.cols,
+    rows: state.rows,
+    grid: new Int16Array(state.grid),
+    placed: state.placed.map((p) => ({ ...p })),
+    placedCandMask: new Uint8Array(state.placedCandMask),
+    linkCount: state.linkCount,
+    intrinsicSum: state.intrinsicSum,
+  };
+}
+
+function evaluatePlacementOnBoard(
+  board: SolverBoardState,
+  candidates: SolverCandidate[],
+  candIdx: number,
+  originX: number,
+  originY: number,
+  rotSpec: UniqueRotationSpec,
+  seenNeighbors: Int16Array,
+  stamp: number,
+): { valid: boolean; deltaLinks: number; touchEdges: number; adjPayoff: number } {
+  const { cols, rows, grid, placed } = board;
+  if (originX < 0 || originY < 0 || originX + rotSpec.width > cols || originY + rotSpec.height > rows) {
+    return { valid: false, deltaLinks: 0, touchEdges: 0, adjPayoff: 0 };
+  }
+
+  for (let i = 0; i < rotSpec.cells.length; i += 1) {
+    const c = rotSpec.cells[i];
+    if (grid[(originY + c.y) * cols + (originX + c.x)] !== -1) {
+      return { valid: false, deltaLinks: 0, touchEdges: 0, adjPayoff: 0 };
+    }
+  }
+
+  const cand = candidates[candIdx];
+  let deltaLinks = 0;
+  let touchEdges = 0;
+  let adjPayoff = 0;
+
+  for (let i = 0; i < rotSpec.cells.length; i += 1) {
+    const cx = originX + rotSpec.cells[i].x;
+    const cy = originY + rotSpec.cells[i].y;
+
+    // Check 4 orthogonal neighbors
+    const checkNeighbor = (nx: number, ny: number) => {
+      if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) {
+        touchEdges += 1; // border contact aids tight packing
+        return;
+      }
+      const pIdx = grid[ny * cols + nx];
+      if (pIdx === -1) return;
+      touchEdges += 2;
+      if (seenNeighbors[pIdx] === stamp) return;
+      seenNeighbors[pIdx] = stamp;
+
+      const nCand = candidates[placed[pIdx].candIdx];
+      if (cand.targetTag && nCand.tag === cand.targetTag) {
+        deltaLinks += 1;
+        adjPayoff += (cand.hasAdjStats ? 22 : 0) + (cand.hasAdjSkill ? 30 : 0) + (cand.hasAllMagic ? 40 : 0);
+      }
+      if (nCand.targetTag && cand.tag === nCand.targetTag) {
+        deltaLinks += 1;
+        adjPayoff += (nCand.hasAdjStats ? 22 : 0) + (nCand.hasAdjSkill ? 30 : 0) + (nCand.hasAllMagic ? 40 : 0);
+      }
+    };
+
+    checkNeighbor(cx + 1, cy);
+    checkNeighbor(cx - 1, cy);
+    checkNeighbor(cx, cy + 1);
+    checkNeighbor(cx, cy - 1);
+  }
+
+  return { valid: true, deltaLinks, touchEdges, adjPayoff };
+}
+
+function placeOnSolverBoard(
+  board: SolverBoardState,
+  candidates: SolverCandidate[],
+  candIdx: number,
+  originX: number,
+  originY: number,
+  rotSpec: UniqueRotationSpec,
+  deltaLinks: number,
+): void {
+  const pIdx = board.placed.length;
+  const absCells: GridCell[] = new Array(rotSpec.cells.length);
+  for (let i = 0; i < rotSpec.cells.length; i += 1) {
+    const cx = originX + rotSpec.cells[i].x;
+    const cy = originY + rotSpec.cells[i].y;
+    board.grid[cy * board.cols + cx] = pIdx;
+    absCells[i] = { x: cx, y: cy };
+  }
+  board.placed.push({
+    candIdx,
+    originX,
+    originY,
+    rotation: rotSpec.rotation,
+    cells: absCells,
+  });
+  board.placedCandMask[candIdx] = 1;
+  board.linkCount += deltaLinks;
+  board.intrinsicSum += candidates[candIdx].intrinsicScore;
+}
+
+function recomputeBoardLinkCount(
+  board: SolverBoardState,
+  candidates: SolverCandidate[],
+): number {
+  const { cols, rows, grid, placed } = board;
+  const seen = new Int16Array(placed.length);
+  let links = 0;
+  let stamp = 0;
+  for (let pIdx = 0; pIdx < placed.length; pIdx += 1) {
+    const p = placed[pIdx];
+    const cand = candidates[p.candIdx];
+    if (!cand.targetTag) continue;
+    stamp += 1;
+    for (let i = 0; i < p.cells.length; i += 1) {
+      const cx = p.cells[i].x;
+      const cy = p.cells[i].y;
+      const check = (nx: number, ny: number) => {
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) return;
+        const nIdx = grid[ny * cols + nx];
+        if (nIdx === -1 || nIdx === pIdx || seen[nIdx] === stamp) return;
+        seen[nIdx] = stamp;
+        if (candidates[placed[nIdx].candIdx].tag === cand.targetTag) {
+          links += 1;
+        }
+      };
+      check(cx + 1, cy);
+      check(cx - 1, cy);
+      check(cx, cy + 1);
+      check(cx, cy - 1);
+    }
+  }
+  return links;
+}
+
+function removeFromSolverBoard(
+  board: SolverBoardState,
+  candidates: SolverCandidate[],
+  pIdx: number,
+): PlacedEntry {
+  const removed = board.placed[pIdx];
+  for (let i = 0; i < removed.cells.length; i += 1) {
+    const c = removed.cells[i];
+    board.grid[c.y * board.cols + c.x] = -1;
+  }
+  const lastIdx = board.placed.length - 1;
+  if (pIdx !== lastIdx) {
+    const moved = board.placed[lastIdx];
+    board.placed[pIdx] = moved;
+    for (let i = 0; i < moved.cells.length; i += 1) {
+      const c = moved.cells[i];
+      board.grid[c.y * board.cols + c.x] = pIdx;
+    }
+  }
+  board.placed.pop();
+  board.placedCandMask[removed.candIdx] = 0;
+  board.intrinsicSum -= candidates[removed.candIdx].intrinsicScore;
+  board.linkCount = recomputeBoardLinkCount(board, candidates);
+  return removed;
+}
+
+function fastBoardObjective(board: SolverBoardState): number {
+  const res = computeAdjacencyResonance(board.linkCount);
+  return (
+    board.intrinsicSum +
+    board.linkCount * 155 +
+    res.tier * 120 +
+    res.synergyPct * 4
+  );
+}
+
+/**
+ * Deterministic fast Auto-Synergy solver (< 25ms budget):
+ * Evaluates candidate placements & rotations (0/90/180/270) across equipped + eligible stash relics,
+ * maximizing Resonance links + effective stat score while strictly enforcing non-overlap via sanitizeBackpackGrid.
+ */
+export function solveAutoSynergyGrid(
+  equippedGrid: BackpackItemInstance[],
+  hubStash: BackpackItemInstance[],
+  cols: number,
+  rows: number,
+  characterLevel: number,
+): {
+  equippedGrid: BackpackItemInstance[];
+  hubStash: BackpackItemInstance[];
+  resonanceCount: number;
+  score: number;
+} {
+  const startMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  const BUDGET_MS = 18;
+
+  // 1) Deduplicate all items across equipped + stash so nothing is ever lost or duplicated
+  const seenIds = new Set<string>();
+  const equippedIds = new Set<string>();
+  const allItems: BackpackItemInstance[] = [];
+  for (const item of equippedGrid) {
+    if (!item || !item.instanceId || seenIds.has(item.instanceId)) continue;
+    seenIds.add(item.instanceId);
+    equippedIds.add(item.instanceId);
+    allItems.push(item);
+  }
+  for (const item of hubStash) {
+    if (!item || !item.instanceId || seenIds.has(item.instanceId)) continue;
+    seenIds.add(item.instanceId);
+    allItems.push(item);
+  }
+
+  // Partition into level-eligible candidates vs locked/invalid items
+  const eligibleRaw: BackpackItemInstance[] = [];
+  const forcedStash: BackpackItemInstance[] = [];
+  for (const item of allItems) {
+    const def = ITEM_DEF_MAP[item.itemId];
+    if (!def || getItemLevel(item) > characterLevel) {
+      forcedStash.push({ ...item, originX: -1, originY: -1 });
+    } else {
+      eligibleRaw.push(item);
+    }
+  }
+
+  if (eligibleRaw.length === 0 || cols <= 0 || rows <= 0) {
+    return {
+      equippedGrid: [],
+      hubStash: allItems.map((i) => ({ ...i, originX: -1, originY: -1 })),
+      resonanceCount: 0,
+      score: 0,
+    };
+  }
+
+  // Precompute candidate descriptors
+  const allCandidates: SolverCandidate[] = eligibleRaw.map((item) => {
+    const def = ITEM_DEF_MAP[item.itemId]!;
+    return {
+      item,
+      tag: def.tag,
+      targetTag: def.adjacencyTargetTag ?? null,
+      hasAdjStats: Boolean(def.adjacencyStats),
+      hasAdjSkill: Boolean(def.adjacencySkillId && def.adjacencySkillLevels),
+      hasAllMagic: Boolean(def.allMagicSkillBonus),
+      cellCount: def.cells.length,
+      intrinsicScore: computeItemIntrinsicScore(item),
+      wasEquipped: equippedIds.has(item.instanceId),
+      rotations: getUniqueRotationsForItem(item.itemId),
+    };
+  });
+
+  // Count how many synergy partners each candidate has in the eligible pool
+  const tagCounts = new Map<string, number>();
+  const targetTagCounts = new Map<string, number>();
+  for (const c of allCandidates) {
+    tagCounts.set(c.tag, (tagCounts.get(c.tag) ?? 0) + 1);
+    if (c.targetTag) {
+      targetTagCounts.set(c.targetTag, (targetTagCounts.get(c.targetTag) ?? 0) + 1);
+    }
+  }
+
+  const partnerPotential = (c: SolverCandidate): number => {
+    let p = 0;
+    if (c.targetTag) {
+      const n = tagCounts.get(c.targetTag) ?? 0;
+      p += c.targetTag === c.tag ? Math.max(0, n - 1) : n;
+    }
+    const incoming = targetTagCounts.get(c.tag) ?? 0;
+    p += c.targetTag === c.tag ? Math.max(0, incoming - 1) : incoming;
+    return p;
+  };
+
+  // Cap search pool to top 48 candidates if player has massive stash, preserving determinism
+  const sortedPool = allCandidates
+    .map((c) => ({ c, pot: partnerPotential(c) }))
+    .sort((a, b) => {
+      const scoreA = a.c.intrinsicScore + a.pot * 28;
+      const scoreB = b.c.intrinsicScore + b.pot * 28;
+      if (scoreB !== scoreA) return scoreB - scoreA;
+      return a.c.item.instanceId.localeCompare(b.c.item.instanceId);
+    });
+
+  const maxCandidates = 48;
+  const candidates = sortedPool.slice(0, maxCandidates).map((x) => x.c);
+  const droppedOverflowItems = sortedPool
+    .slice(maxCandidates)
+    .map((x) => ({ ...x.c.item, originX: -1, originY: -1 }));
+
+  const nCands = candidates.length;
+  const maxBoardSlots = cols * rows;
+  const seenNeighbors = new Int16Array(Math.max(1, maxBoardSlots));
+  let neighborStamp = 1;
+
+  const findBestPlacement = (
+    board: SolverBoardState,
+    candIdx: number,
+    linkWeight: number,
+  ): { x: number; y: number; rotSpec: UniqueRotationSpec; deltaLinks: number; evalScore: number } | null => {
+    const cand = candidates[candIdx];
+    let best: {
+      x: number;
+      y: number;
+      rotSpec: UniqueRotationSpec;
+      deltaLinks: number;
+      evalScore: number;
+    } | null = null;
+    const baseResTier = computeAdjacencyResonance(board.linkCount).tier;
+
+    for (let r = 0; r < cand.rotations.length; r += 1) {
+      const rotSpec = cand.rotations[r];
+      const maxX = cols - rotSpec.width;
+      const maxY = rows - rotSpec.height;
+      if (maxX < 0 || maxY < 0) continue;
+
+      for (let y = 0; y <= maxY; y += 1) {
+        for (let x = 0; x <= maxX; x += 1) {
+          neighborStamp += 1;
+          if (neighborStamp >= 30000) {
+            seenNeighbors.fill(0);
+            neighborStamp = 1;
+          }
+          const res = evaluatePlacementOnBoard(
+            board,
+            candidates,
+            candIdx,
+            x,
+            y,
+            rotSpec,
+            seenNeighbors,
+            neighborStamp,
+          );
+          if (!res.valid) continue;
+
+          const tierJump =
+            res.deltaLinks > 0
+              ? computeAdjacencyResonance(board.linkCount + res.deltaLinks).tier - baseResTier
+              : 0;
+
+          const evalScore =
+            res.deltaLinks * linkWeight +
+            tierJump * 130 +
+            res.adjPayoff +
+            res.touchEdges * 4 -
+            y * 0.35 -
+            x * 0.15;
+
+          if (!best || evalScore > best.evalScore) {
+            best = { x, y, rotSpec, deltaLinks: res.deltaLinks, evalScore };
+          }
+        }
+      }
+    }
+    return best;
+  };
+
+  // Build 3 deterministic ordering strategies
+  const indices = Array.from({ length: nCands }, (_, i) => i);
+
+  const orderSynergyFirst = [...indices].sort((a, b) => {
+    const ca = candidates[a];
+    const cb = candidates[b];
+    const pa = partnerPotential(ca);
+    const pb = partnerPotential(cb);
+    const sa = (pa > 0 ? 180 : 0) + pa * 26 + ca.intrinsicScore / Math.sqrt(ca.cellCount);
+    const sb = (pb > 0 ? 180 : 0) + pb * 26 + cb.intrinsicScore / Math.sqrt(cb.cellCount);
+    if (sb !== sa) return sb - sa;
+    return ca.item.instanceId.localeCompare(cb.item.instanceId);
+  });
+
+  const orderDensityFirst = [...indices].sort((a, b) => {
+    const ca = candidates[a];
+    const cb = candidates[b];
+    const da = ca.intrinsicScore / ca.cellCount + partnerPotential(ca) * 16;
+    const db = cb.intrinsicScore / cb.cellCount + partnerPotential(cb) * 16;
+    if (db !== da) return db - da;
+    return ca.item.instanceId.localeCompare(cb.item.instanceId);
+  });
+
+  const orderAnchorFirst = [...indices].sort((a, b) => {
+    const ca = candidates[a];
+    const cb = candidates[b];
+    const va = ca.intrinsicScore + ca.cellCount * 14 + partnerPotential(ca) * 20;
+    const vb = cb.intrinsicScore + cb.cellCount * 14 + partnerPotential(cb) * 20;
+    if (vb !== va) return vb - va;
+    return ca.item.instanceId.localeCompare(cb.item.instanceId);
+  });
+
+  const strategies: Array<{ order: number[]; linkWeight: number }> = [
+    { order: orderSynergyFirst, linkWeight: 165 },
+    { order: orderDensityFirst, linkWeight: 145 },
+    { order: orderAnchorFirst, linkWeight: 155 },
+  ];
+
+  let bestBoard: SolverBoardState | null = null;
+  let bestObj = -Infinity;
+
+  for (const strat of strategies) {
+    if (bestBoard && nowMs() - startMs > BUDGET_MS * 0.65) break;
+    const board = createSolverBoard(cols, rows, nCands);
+    for (let i = 0; i < strat.order.length; i += 1) {
+      const candIdx = strat.order[i];
+      const fit = findBestPlacement(board, candIdx, strat.linkWeight);
+      if (fit) {
+        placeOnSolverBoard(board, candidates, candIdx, fit.x, fit.y, fit.rotSpec, fit.deltaLinks);
+      }
+    }
+    const obj = fastBoardObjective(board);
+    if (obj > bestObj) {
+      bestObj = obj;
+      bestBoard = board;
+    }
+  }
+
+  const workingBoard = bestBoard ? cloneSolverBoard(bestBoard) : createSolverBoard(cols, rows, nCands);
+
+  // Local refinement 1: Reposition/re-rotate each placed relic if it increases links or objective
+  for (let pass = 0; pass < 2; pass += 1) {
+    if (nowMs() - startMs > BUDGET_MS * 0.85) break;
+    let improved = false;
+    for (let pIdx = workingBoard.placed.length - 1; pIdx >= 0; pIdx -= 1) {
+      if (nowMs() - startMs > BUDGET_MS * 0.85) break;
+      const beforeObj = fastBoardObjective(workingBoard);
+      const beforeLinks = workingBoard.linkCount;
+      const saved = removeFromSolverBoard(workingBoard, candidates, pIdx);
+      const fit = findBestPlacement(workingBoard, saved.candIdx, 165);
+      if (fit) {
+        placeOnSolverBoard(workingBoard, candidates, saved.candIdx, fit.x, fit.y, fit.rotSpec, fit.deltaLinks);
+        const afterObj = fastBoardObjective(workingBoard);
+        const afterLinks = workingBoard.linkCount;
+        if (afterLinks > beforeLinks || afterObj > beforeObj + 0.5) {
+          improved = true;
+        } else if (afterObj < beforeObj - 0.5) {
+          // Restore original placement
+          removeFromSolverBoard(workingBoard, candidates, workingBoard.placed.length - 1);
+          const origRot =
+            candidates[saved.candIdx].rotations.find((r) => r.rotation === saved.rotation) ??
+            candidates[saved.candIdx].rotations[0];
+          placeOnSolverBoard(workingBoard, candidates, saved.candIdx, saved.originX, saved.originY, origRot, 0);
+          workingBoard.linkCount = recomputeBoardLinkCount(workingBoard, candidates);
+        }
+      } else {
+        // Restore original placement
+        const origRot =
+          candidates[saved.candIdx].rotations.find((r) => r.rotation === saved.rotation) ??
+          candidates[saved.candIdx].rotations[0];
+        placeOnSolverBoard(workingBoard, candidates, saved.candIdx, saved.originX, saved.originY, origRot, 0);
+        workingBoard.linkCount = recomputeBoardLinkCount(workingBoard, candidates);
+      }
+    }
+    if (!improved) break;
+  }
+
+  // Local refinement 2: Single-item stash swap if an unplaced relic outperforms a placed relic
+  const unplacedIndices: number[] = [];
+  for (let i = 0; i < nCands; i += 1) {
+    if (!workingBoard.placedCandMask[i]) unplacedIndices.push(i);
+  }
+  const maxSwapCandidates = Math.min(12, unplacedIndices.length);
+  for (let u = 0; u < maxSwapCandidates; u += 1) {
+    if (nowMs() - startMs > BUDGET_MS) break;
+    const inIdx = unplacedIndices[u];
+    const currentObj = fastBoardObjective(workingBoard);
+
+    let bestSwapPIdx = -1;
+    let bestSwapFit: { x: number; y: number; rotSpec: UniqueRotationSpec; deltaLinks: number } | null = null;
+    let bestSwapObj = currentObj + 1;
+
+    for (let pIdx = 0; pIdx < workingBoard.placed.length; pIdx += 1) {
+      if (nowMs() - startMs > BUDGET_MS) break;
+      const saved = removeFromSolverBoard(workingBoard, candidates, pIdx);
+      const fit = findBestPlacement(workingBoard, inIdx, 165);
+      if (fit) {
+        placeOnSolverBoard(workingBoard, candidates, inIdx, fit.x, fit.y, fit.rotSpec, fit.deltaLinks);
+        const testObj = fastBoardObjective(workingBoard);
+        if (testObj > bestSwapObj) {
+          bestSwapObj = testObj;
+          bestSwapPIdx = pIdx;
+          bestSwapFit = fit;
+        }
+        removeFromSolverBoard(workingBoard, candidates, workingBoard.placed.length - 1);
+      }
+      const origRot =
+        candidates[saved.candIdx].rotations.find((r) => r.rotation === saved.rotation) ??
+        candidates[saved.candIdx].rotations[0];
+      placeOnSolverBoard(workingBoard, candidates, saved.candIdx, saved.originX, saved.originY, origRot, 0);
+      workingBoard.linkCount = recomputeBoardLinkCount(workingBoard, candidates);
+      // Note: swap-pop during remove changed order; move restored item back to pIdx to keep loop clean
+      if (pIdx < workingBoard.placed.length - 1) {
+        const lastIdx = workingBoard.placed.length - 1;
+        const a = workingBoard.placed[pIdx];
+        const b = workingBoard.placed[lastIdx];
+        workingBoard.placed[pIdx] = b;
+        workingBoard.placed[lastIdx] = a;
+        for (const c of b.cells) workingBoard.grid[c.y * cols + c.x] = pIdx;
+        for (const c of a.cells) workingBoard.grid[c.y * cols + c.x] = lastIdx;
+      }
+    }
+
+    if (bestSwapPIdx !== -1 && bestSwapFit) {
+      removeFromSolverBoard(workingBoard, candidates, bestSwapPIdx);
+      placeOnSolverBoard(
+        workingBoard,
+        candidates,
+        inIdx,
+        bestSwapFit.x,
+        bestSwapFit.y,
+        bestSwapFit.rotSpec,
+        bestSwapFit.deltaLinks,
+      );
+    }
+  }
+
+  // Convert solved board back to BackpackItemInstance[] and strictly sanitize
+  const rawGrid: BackpackItemInstance[] = workingBoard.placed.map((p) => ({
+    ...candidates[p.candIdx].item,
+    originX: p.originX,
+    originY: p.originY,
+    rotation: p.rotation,
+  }));
+
+  const { validGrid, evicted } = sanitizeBackpackGrid(rawGrid, cols, rows);
+  const validGridIds = new Set(validGrid.map((g) => g.instanceId));
+
+  // Build final stash preserving every non-equipped item
+  const finalStash: BackpackItemInstance[] = [];
+  const seenStash = new Set<string>();
+  const pushStash = (item: BackpackItemInstance) => {
+    if (!item || !item.instanceId || validGridIds.has(item.instanceId) || seenStash.has(item.instanceId)) {
+      return;
+    }
+    seenStash.add(item.instanceId);
+    finalStash.push({ ...item, originX: -1, originY: -1 });
+  };
+
+  for (const e of evicted) pushStash(e);
+  for (const c of candidates) {
+    if (!validGridIds.has(c.item.instanceId)) pushStash(c.item);
+  }
+  for (const d of droppedOverflowItems) pushStash(d);
+  for (const f of forcedStash) pushStash(f);
+
+  const { resonanceCount, score } = computeSnapshotEffectiveScore(validGrid);
+
+  return {
+    equippedGrid: validGrid,
+    hubStash: finalStash,
+    resonanceCount,
+    score,
+  };
+}
+
+/**
+ * Counts actionable Satchel notifications for the Sanctuary badge:
+ * mergeable pairs (tier merges + hybrid forges) + equippable stash relics that fit into open grid slots.
+ */
+export function getSatchelNotificationCount(
+  equippedGrid: BackpackItemInstance[],
+  hubStash: BackpackItemInstance[],
+  cols: number,
+  rows: number,
+): number {
+  const { validGrid } = sanitizeBackpackGrid(equippedGrid, cols, rows);
+  const mergeCount = findAllMergeOpportunities(validGrid, hubStash).length;
+
+  let occupiedCells = 0;
+  for (const item of validGrid) {
+    occupiedCells += getOccupiedCells(item).length;
+  }
+  const openCells = Math.max(0, cols * rows - occupiedCells);
+  if (openCells === 0 || hubStash.length === 0) {
+    return mergeCount;
+  }
+
+  let equippableCount = 0;
+  for (const item of hubStash) {
+    const def = ITEM_DEF_MAP[item.itemId];
+    if (!def || def.cells.length > openCells) continue;
+    if (findFirstFit(validGrid, item.itemId, cols, rows)) {
+      equippableCount += 1;
+    }
+  }
+
+  return mergeCount + equippableCount;
+}
+
 export type StashSortMode = 'rarity' | 'tier' | 'tag' | 'name';
 
 export function sortBackpackItems(

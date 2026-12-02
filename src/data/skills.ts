@@ -236,7 +236,7 @@ export const SKILL_TREE_NODES: SkillTreeNodeDef[] = [
     branch: 'Magical',
     tier: 'minor',
     constellationTier: 2,
-    detail: 'Glitch Bolt: +11% Damage and +3.5% Crit Chance per rank.',
+    detail: 'Glitch Bolt: +12% Damage and +3.5% Crit Chance per rank.',
     maxRank: 5,
     baseCost: 1,
     x: 778,
@@ -279,7 +279,7 @@ export const SKILL_TREE_NODES: SkillTreeNodeDef[] = [
     branch: 'Magical',
     tier: 'minor',
     constellationTier: 3,
-    detail: 'Void Spark: +11% Damage and -5% Cooldown per rank.',
+    detail: 'Void Spark: +12% Damage and -6% Cooldown per rank.',
     maxRank: 5,
     baseCost: 1,
     x: 750,
@@ -294,7 +294,7 @@ export const SKILL_TREE_NODES: SkillTreeNodeDef[] = [
     branch: 'Magical',
     tier: 'minor',
     constellationTier: 3,
-    detail: 'Rift Pulse: +12% Damage and -5% Cooldown per rank.',
+    detail: 'Rift Pulse: +14% Damage and -6% Cooldown per rank.',
     maxRank: 5,
     baseCost: 1,
     x: 848,
@@ -309,7 +309,7 @@ export const SKILL_TREE_NODES: SkillTreeNodeDef[] = [
     branch: 'Magical',
     tier: 'minor',
     constellationTier: 3,
-    detail: 'Phantom Orbit: +12% Damage and +8% Orbit Reach per rank.',
+    detail: 'Phantom Orbit: +14% Damage and +10% Orbit Reach per rank.',
     maxRank: 5,
     baseCost: 1,
     x: 912,
@@ -324,7 +324,7 @@ export const SKILL_TREE_NODES: SkillTreeNodeDef[] = [
     branch: 'Magical',
     tier: 'minor',
     constellationTier: 3,
-    detail: 'Ember Hex: +12% Damage and +7% Blast Radius per rank.',
+    detail: 'Ember Hex: +14% Damage and +8% Blast Radius per rank.',
     maxRank: 5,
     baseCost: 1,
     x: 938,
@@ -339,7 +339,7 @@ export const SKILL_TREE_NODES: SkillTreeNodeDef[] = [
     branch: 'Magical',
     tier: 'minor',
     constellationTier: 3,
-    detail: 'Blight Orb: +12% Damage and +7% Spore Radius per rank.',
+    detail: 'Blight Orb: +14% Damage and +8% Spore Radius per rank.',
     maxRank: 5,
     baseCost: 1,
     x: 944,
@@ -468,7 +468,7 @@ export const SKILL_TREE_NODES: SkillTreeNodeDef[] = [
     branch: 'Physical',
     tier: 'minor',
     constellationTier: 2,
-    detail: 'Physical Stab: +12% Damage and +7% Cleave Reach per rank.',
+    detail: 'Physical Stab: +14% Damage and +8% Cleave Reach per rank.',
     maxRank: 5,
     baseCost: 1,
     x: 778,
@@ -497,7 +497,7 @@ export const SKILL_TREE_NODES: SkillTreeNodeDef[] = [
     branch: 'Physical',
     tier: 'minor',
     constellationTier: 3,
-    detail: 'Rivet Shot: +12% Damage and +4% Crit Chance per rank.',
+    detail: 'Rivet Shot: +14% Damage and +4% Crit Chance per rank.',
     maxRank: 5,
     baseCost: 1,
     x: 940,
@@ -512,7 +512,7 @@ export const SKILL_TREE_NODES: SkillTreeNodeDef[] = [
     branch: 'Physical',
     tier: 'minor',
     constellationTier: 3,
-    detail: 'Cable Lash: +12% Damage and +8% Whip Reach per rank.',
+    detail: 'Cable Lash: +14% Damage and +10% Whip Reach per rank.',
     maxRank: 5,
     baseCost: 1,
     x: 842,
@@ -641,7 +641,7 @@ export const SKILL_TREE_NODES: SkillTreeNodeDef[] = [
     branch: 'Utility',
     tier: 'minor',
     constellationTier: 2,
-    detail: '+1.2m XP & Pickup magnet radius and +3% Move Speed per rank.',
+    detail: '+1.25m XP & Pickup magnet radius and +3% Move Speed per rank.',
     maxRank: 5,
     baseCost: 1,
     x: 422,
@@ -742,7 +742,7 @@ export const SKILL_TREE_NODES: SkillTreeNodeDef[] = [
     branch: 'Utility',
     tier: 'keystone',
     constellationTier: 4,
-    detail: 'KEYSTONE: +45% Risk Shrine & 50% Halfway Extraction Portal channel speed, plus +2 Boss Vault rarity luck.',
+    detail: 'KEYSTONE: +35% Risk Shrine & +45% Halfway Extraction Portal channel speed, plus +2 Boss Vault rarity luck.',
     maxRank: 1,
     baseCost: 5,
     x: 176,
@@ -1069,9 +1069,9 @@ export function getBackpackGridSize(rank: number): { cols: number; rows: number 
 
 export const CONSTELLATION_TIER_LEVEL_GATES: Record<1 | 2 | 3 | 4, number> = {
   1: 1,
-  2: 10,
-  3: 15,
-  4: 20,
+  2: 5,
+  3: 10,
+  4: 15,
 };
 
 function getNodePrereqDepth(node: SkillTreeNodeDef): number {
@@ -1089,9 +1089,9 @@ function getNodePrereqDepth(node: SkillTreeNodeDef): number {
 /**
  * Classifies each Constellation star into an explicit depth tier:
  * - Tier 1 (Lv 1): Inner Ring foundation stars (1 → 2 → 3 → 4 → 5 SP per rank)
- * - Tier 2 (Lv 10): Mid Ring stars (requires Lv 10 + maxed prerequisite branch)
- * - Tier 3 (Lv 15): Outer Ring stars (requires Lv 15 + maxed prerequisite branch)
- * - Tier 4 (Lv 20): Apex Keystones (5 SP, requires Lv 20 + maxed prerequisite branch)
+ * - Tier 2 (Lv 5): Mid Ring stars (requires Lv 5 + maxed prerequisite branch)
+ * - Tier 3 (Lv 10): Outer Ring stars (requires Lv 10 + maxed prerequisite branch)
+ * - Tier 4 (Lv 15): Apex Keystones (5 SP, requires Lv 15 + maxed prerequisite branch)
  */
 export function getNodeConstellationTier(node: SkillTreeNodeDef): 1 | 2 | 3 | 4 {
   if (node.constellationTier) return node.constellationTier;

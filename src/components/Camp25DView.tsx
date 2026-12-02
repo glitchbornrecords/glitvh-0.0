@@ -1,19 +1,21 @@
-import React, { useEffect, useRef, useState } from 'react';
-import {
-  MessageSquare,
-  RotateCcw,
-  Volume2,
-} from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { MessageSquare, X } from 'lucide-react';
 import {
   BackpackItemInstance,
   BatchClaimCategory,
   BatchClaimSummary,
   PlayerProfile,
-  ThumbstickSize,
-  getResolvedThumbstickMetrics,
+  RARITY_ORDER,
   overallXpForLevel,
 } from '../data/types';
 import { TRACK_CATALOG } from '../data/tracks';
+import {
+  SKILL_TREE_NODES,
+  getBackpackGridSize,
+  getNodeUnlockStatus,
+  getSkillNodeRankCost,
+} from '../data/skills';
+import { getItemLevel } from '../data/items';
 import {
   CAMP_DIALOGUES,
   countUnclaimedBestiary,
@@ -21,7 +23,8 @@ import {
   GlitchNpcDialogue,
   ProgressionReward,
 } from '../data/glitchLore';
-import { countUnclaimedTrackMastery } from '../data/longevity';
+import { countUnclaimedTrackMastery, getUnlockedRiskTier } from '../data/longevity';
+import { findFirstFit, findMergeOpportunities } from '../engine/BackpackEngine';
 import {
   getGothicUnitSprite,
   GothicUnitKey,
@@ -32,7 +35,10 @@ import { TouchStickController } from '../engine/TouchStickController';
 import { CrawlerSheetModal, CrawlerSheetTab } from './CrawlerSheetModal';
 import { GothicEmblem, GothicEmblemKind } from './GothicEmblem';
 import { GothicFiligreeFrame } from './GothicFiligreeFrame';
+import { SettingsPanel } from './SettingsPanel';
 import { LevelPoint, resolvePolygonBoundaryCollision } from '../data/levelLayouts';
+
+const SANCTUARY_FTUE_KEY = 'crypt_extractor_sanctuary_ftue_v1';
 
 import campClifftopUrl from '../assets/images/gl_sanctuary_clifftop_1796234358743.jpg';
 
@@ -67,6 +73,8 @@ interface CampStation {
   interactRadius: number;
   /** Physical stone base collision radius (0 for walkable thresholds like the Archway Rift) */
   colliderRadius?: number;
+  /** Optional custom elliptical tap hitbox in world coordinates (e.g. painted Archway Rift aperture) */
+  tapHitbox?: { cx: number; cy: number; rx: number; ry: number };
   spriteUnitKey?: GothicUnitKey;
   plinthUnitKey?: GothicUnitKey;
   spriteHeight?: number;
@@ -104,6 +112,7 @@ const CAMP_STATIONS: CampStation[] = [
     wy: 368,
     interactRadius: 148,
     colliderRadius: 0,
+    tapHitbox: { cx: 1095, cy: 242, rx: 92, ry: 142 },
     labelOffsetY: -268,
   },
   {
@@ -251,8 +260,31 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
   const [activeDialogue, setActiveDialogue] = useState<GlitchNpcDialogue | null>(null);
   const [dialogueReply, setDialogueReply] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
-  const [confirmReset, setConfirmReset] = useState(false);
   const [nearbyStation, setNearbyStation] = useState<CampStation | null>(null);
+  const [ftueDismissed, setFtueDismissed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(SANCTUARY_FTUE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const dismissFtue = () => {
+    setFtueDismissed(true);
+    try {
+      window.localStorage.setItem(SANCTUARY_FTUE_KEY, '1');
+    } catch {
+      // Ignore private browsing / storage quota errors
+    }
+  };
+
+  const showFtueBanner =
+    !ftueDismissed &&
+    profile.overallLevel <= 1 &&
+    profile.totalExtractedRuns === 0 &&
+    !openSheetTab &&
+    !activeDialogue &&
+    !showSettings;
 
   const keysRef = useRef<Set<string>>(new Set());
   const modalOpenRef = useRef(false);
@@ -294,16 +326,12 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
   const camRef = useRef({ x: CAMP_CENTER_X, y: CAMP_CENTER_Y, zoom: 1 });
   const viewportSizeRef = useRef({ w: 420, h: 820 });
   const nearbyRef = useRef<CampStation | null>(null);
+  const stationBadgesRef = useRef<Partial<Record<CrawlerSheetTab, number>>>({});
 
   const activeTrack = TRACK_CATALOG[profile.selectedTrackIndex] ?? TRACK_CATALOG[0];
   const shards = profile.salvageShards ?? 0;
   const xpToNext = overallXpForLevel(profile.overallLevel);
   const overallXpPct = Math.max(0, Math.min(100, (profile.overallXp / Math.max(1, xpToNext)) * 100));
-  const resolvedStickMetrics = getResolvedThumbstickMetrics(
-    profile.thumbstickSize ?? 'large',
-    profile.thumbstickScale ?? 1.0,
-  );
-  const stickScalePct = Math.round((profile.thumbstickScale ?? 1.0) * 100);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -352,7 +380,14 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
     let lastTs = performance.now();
     let elapsed = 0;
 
-    const drawSoftLabel = (text: string, x: number, y: number, color: string, isNear: boolean) => {
+    const drawSoftLabel = (
+      text: string,
+      x: number,
+      y: number,
+      color: string,
+      isNear: boolean,
+      badgeCount = 0,
+    ) => {
       ctx.save();
       ctx.font = `${isNear ? '700' : '600'} ${isNear ? 14 : 12.5}px "Cinzel", Georgia, serif`;
       ctx.textAlign = 'center';
@@ -373,6 +408,23 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
       ctx.shadowOffsetY = 1;
       ctx.fillStyle = isNear ? '#FAF5FF' : '#DDD6EE';
       ctx.fillText(text, x, y);
+
+      if (badgeCount > 0) {
+        const badgeLabel = badgeCount > 99 ? '99+' : String(badgeCount);
+        const bx = x + tw * 0.5 + 14;
+        const by = y - 1;
+        const br = badgeLabel.length > 2 ? 12 : 9.5;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = 12;
+        ctx.fillStyle = '#F59E0B';
+        ctx.beginPath();
+        ctx.arc(bx, by, br, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.font = '800 10px "Cinzel", Georgia, serif';
+        ctx.fillStyle = '#07050D';
+        ctx.fillText(badgeLabel, bx, by + 0.5);
+      }
       ctx.restore();
     };
 
@@ -616,7 +668,14 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
             }
             ctx.restore();
 
-            drawSoftLabel(station.title, station.wx, station.wy + station.labelOffsetY, station.color, isNear);
+            drawSoftLabel(
+              station.title,
+              station.wx,
+              station.wy + station.labelOffsetY,
+              station.color,
+              isNear,
+              stationBadgesRef.current[station.id] ?? 0,
+            );
           },
         });
       }
@@ -738,7 +797,14 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
 
           ctx.restore();
 
-          drawSoftLabel(portalSt.title, cx, 102, portalSt.color, isNear);
+          drawSoftLabel(
+            portalSt.title,
+            cx,
+            102,
+            portalSt.color,
+            isNear,
+            stationBadgesRef.current.portal ?? 0,
+          );
         },
       });
 
@@ -1081,6 +1147,10 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (modalOpenRef.current) {
+      campStickRef.current.reset(true);
+      return;
+    }
     const result = campStickRef.current.handlePointerUp(e, e.currentTarget.getBoundingClientRect());
     if (result.wasTap) {
       const vw = viewportSizeRef.current.w;
@@ -1089,12 +1159,24 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
       const wx = (result.tapX - vw * 0.5) / zoom + cx;
       const wy = (result.tapY - vh * 0.5) / zoom + cy;
       for (const st of CAMP_STATIONS) {
-        if (Math.hypot(wx - st.wx, wy - (st.wy - 34)) <= 92) {
+        if (st.tapHitbox) {
+          const nx = (wx - st.tapHitbox.cx) / st.tapHitbox.rx;
+          const ny = (wy - st.tapHitbox.cy) / st.tapHitbox.ry;
+          if (nx * nx + ny * ny <= 1) {
+            setOpenSheetTab(st.id);
+            return;
+          }
+        }
+        if (Math.hypot(wx - st.wx, wy - (st.wy - 34)) <= 96) {
           setOpenSheetTab(st.id);
           return;
         }
       }
     }
+  };
+
+  const handlePointerCancel = () => {
+    campStickRef.current.reset(true);
   };
 
   const handleSalvageGrant = (
@@ -1124,17 +1206,123 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
   const unclaimedMastery = countUnclaimedTrackMastery(profile, TRACK_CATALOG);
   const activeContractCount = profile.activeRiskContracts?.length ?? 0;
 
+  // Per-track unlocked Risk Tier (falls back safely to legacy profile.unlockedRiskTier)
+  const activeTrackUnlockedRisk = useMemo(
+    () => getUnlockedRiskTier(profile, activeTrack.trackId),
+    [profile, activeTrack.trackId],
+  );
+  const effectiveRiskTier = Math.min(profile.selectedRiskTier ?? 0, activeTrackUnlockedRisk);
+
+  // Satchel progression badge: ready merges + stash items that fit open grid slots or upgrade equipped relics
+  const satchelBadgeCount = useMemo(() => {
+    const grid = profile.equippedGrid ?? [];
+    const stash = profile.hubStash ?? [];
+    if (stash.length === 0 && grid.length < 2) return 0;
+
+    const mergeCount = findMergeOpportunities(grid, stash, true).length;
+    const { cols, rows } = getBackpackGridSize(profile.skillTreeRanks?.['backpack_size'] ?? 0);
+
+    const bestEquippedById = new Map<string, { rarityIdx: number; tier: number; iLv: number }>();
+    for (const eq of grid) {
+      const rIdx = RARITY_ORDER.indexOf(eq.rarity);
+      const iLv = getItemLevel(eq);
+      const prev = bestEquippedById.get(eq.itemId);
+      if (
+        !prev ||
+        rIdx > prev.rarityIdx ||
+        (rIdx === prev.rarityIdx && eq.tier > prev.tier) ||
+        (rIdx === prev.rarityIdx && eq.tier === prev.tier && iLv > prev.iLv)
+      ) {
+        bestEquippedById.set(eq.itemId, { rarityIdx: rIdx, tier: eq.tier, iLv });
+      }
+    }
+
+    let actionableStash = 0;
+    for (const item of stash) {
+      const iLv = getItemLevel(item);
+      if (iLv > profile.overallLevel) continue;
+      const fitsOpenSlot = findFirstFit(grid, item.itemId, cols, rows) !== null;
+      const eqBest = bestEquippedById.get(item.itemId);
+      const rIdx = RARITY_ORDER.indexOf(item.rarity);
+      const isUpgrade =
+        Boolean(eqBest) &&
+        (rIdx > eqBest!.rarityIdx ||
+          (rIdx === eqBest!.rarityIdx && item.tier > eqBest!.tier) ||
+          (rIdx === eqBest!.rarityIdx && item.tier === eqBest!.tier && iLv > eqBest!.iLv));
+      if (fitsOpenSlot || isUpgrade) {
+        actionableStash += 1;
+      }
+    }
+    return mergeCount + actionableStash;
+  }, [profile.equippedGrid, profile.hubStash, profile.skillTreeRanks, profile.overallLevel]);
+
+  // Constellation (Stars) badge: available unspent SP when at least one unlocked star is affordable
+  const starsBadgeCount = useMemo(() => {
+    const sp = profile.skillPoints ?? 0;
+    if (sp <= 0) return 0;
+    const ranks = profile.skillTreeRanks ?? {};
+    let affordable = 0;
+    for (const node of SKILL_TREE_NODES) {
+      const rank = ranks[node.id] ?? 0;
+      if (rank >= node.maxRank) continue;
+      const unlock = getNodeUnlockStatus(node, profile.overallLevel, ranks);
+      if (!unlock.unlocked) continue;
+      if (sp >= getSkillNodeRankCost(node, rank)) {
+        affordable += 1;
+      }
+    }
+    return affordable > 0 ? sp : 0;
+  }, [profile.skillPoints, profile.skillTreeRanks, profile.overallLevel]);
+
+  // Sync canvas station badges (Forge intentionally omitted — no noisy Forge badge)
+  stationBadgesRef.current = {
+    pack: satchelBadgeCount,
+    tree: starsBadgeCount,
+    lexicon: unclaimedBestiary,
+    portal: unclaimedMastery,
+  };
+
   const dockButtons: Array<{
     id: CrawlerSheetTab;
     label: string;
     emblem: GothicEmblemKind;
     badge?: number;
+    badgeBg?: string;
+    badgeGlow?: string;
   }> = [
-    { id: 'pack', label: 'Satchel', emblem: 'satchel' },
-    { id: 'tree', label: 'Stars', emblem: 'astrolabe', badge: profile.skillPoints > 0 ? profile.skillPoints : undefined },
+    {
+      id: 'pack',
+      label: 'Satchel',
+      emblem: 'satchel',
+      badge: satchelBadgeCount > 0 ? satchelBadgeCount : undefined,
+      badgeBg: '#38BDF8',
+      badgeGlow: 'rgba(56,189,248,0.72)',
+    },
+    {
+      id: 'tree',
+      label: 'Stars',
+      emblem: 'astrolabe',
+      badge: starsBadgeCount > 0 ? starsBadgeCount : undefined,
+      badgeBg: '#C084FC',
+      badgeGlow: 'rgba(192,132,252,0.72)',
+    },
     { id: 'forge', label: 'Forge', emblem: 'forge' },
-    { id: 'lexicon', label: 'Bestiary', emblem: 'grimoire', badge: unclaimedBestiary > 0 ? unclaimedBestiary : undefined },
-    { id: 'portal', label: 'Portal', emblem: 'portal', badge: unclaimedMastery > 0 ? unclaimedMastery : undefined },
+    {
+      id: 'lexicon',
+      label: 'Bestiary',
+      emblem: 'grimoire',
+      badge: unclaimedBestiary > 0 ? unclaimedBestiary : undefined,
+      badgeBg: '#E879F9',
+      badgeGlow: 'rgba(232,121,249,0.72)',
+    },
+    {
+      id: 'portal',
+      label: 'Portal',
+      emblem: 'portal',
+      badge: unclaimedMastery > 0 ? unclaimedMastery : undefined,
+      badgeBg: '#F59E0B',
+      badgeGlow: 'rgba(245,158,11,0.72)',
+    },
   ];
   const heroHudPortraitUrl = useGothicUnitThumb('hero_hooded');
 
@@ -1146,7 +1334,7 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerUp}
+        onPointerCancel={handlePointerCancel}
         className="absolute inset-0 h-full w-full touch-none"
       />
 
@@ -1226,10 +1414,7 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => {
-              setConfirmReset(false);
-              setShowSettings(true);
-            }}
+            onClick={() => setShowSettings(true)}
             aria-label="Sanctuary Options"
             className="gothic-medallion-btn flex h-11 w-11 items-center justify-center text-[#ECE9F5] cursor-pointer"
           >
@@ -1237,6 +1422,53 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
           </button>
         </div>
       </div>
+
+      {/* 1-TIME LEVEL-1 SANCTUARY FTUE WELCOME BANNER (persisted in localStorage) */}
+      {showFtueBanner && (
+        <div className="pointer-events-none fixed left-2.5 right-2.5 top-[78px] z-20 flex justify-center sm:left-4 sm:right-4">
+          <div className="stone-panel pointer-events-auto flex w-full max-w-md flex-col gap-2 p-3 text-xs">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <div className="font-display text-xs font-bold tracking-wide text-[#F3E8FF]">
+                  Welcome to the Clifftop Sanctuary
+                </div>
+                <p className="mt-0.5 text-[11px] leading-snug text-[#CFC6E4]">
+                  Drag the thumbstick (or WASD) to roam camp, or tap any dock icon below:
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={dismissFtue}
+                aria-label="Dismiss welcome guide"
+                className="stone-button flex h-7 w-7 shrink-0 items-center justify-center text-[#D6CEEA] cursor-pointer"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5 text-[10px] leading-tight">
+              <div className="iron-grid-cell px-2 py-1.5">
+                <div className="font-display font-bold text-[#38BDF8]">Satchel</div>
+                <div className="mt-0.5 text-[#B8AED6]">Equip &amp; merge relics on your grid.</div>
+              </div>
+              <div className="iron-grid-cell px-2 py-1.5">
+                <div className="font-display font-bold text-[#C084FC]">Stars</div>
+                <div className="mt-0.5 text-[#B8AED6]">Spend Skill Points in the Star-Map.</div>
+              </div>
+              <div className="iron-grid-cell px-2 py-1.5">
+                <div className="font-display font-bold text-[#4ADE80]">Portal</div>
+                <div className="mt-0.5 text-[#B8AED6]">Enter the Rift to launch a run.</div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={dismissFtue}
+              className="stone-button-primary min-h-[36px] w-full font-display text-[11px] font-bold tracking-wide text-white cursor-pointer"
+            >
+              Got It — Explore Sanctuary
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ZERO-RENDER GPU-COMPOSITING DYNAMIC-FOLLOW SANCTUARY JOYSTICK */}
       <div
@@ -1305,8 +1537,14 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
                     {btn.label}
                   </span>
                   {btn.badge && btn.badge > 0 && (
-                    <span className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#F59E0B] px-1 font-mono-num text-[9px] font-extrabold text-[#050408] shadow-[0_0_8px_rgba(245,158,11,0.6)]">
-                      {btn.badge}
+                    <span
+                      className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono-num text-[9px] font-extrabold text-[#050408]"
+                      style={{
+                        backgroundColor: btn.badgeBg ?? '#F59E0B',
+                        boxShadow: `0 0 10px ${btn.badgeGlow ?? 'rgba(245,158,11,0.68)'}`,
+                      }}
+                    >
+                      {btn.badge > 99 ? '99+' : btn.badge}
                     </span>
                   )}
                 </button>
@@ -1322,6 +1560,7 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
             <GothicEmblem kind="portal" size={22} active />
             <span className="truncate">
               Drop Into Crypt · {activeTrack.displayName}
+              {effectiveRiskTier > 0 ? ` · Risk ${effectiveRiskTier}` : ''}
               {activeContractCount > 0 ? ` · ${activeContractCount} Seal${activeContractCount > 1 ? 's' : ''}` : ''}
             </span>
           </button>
@@ -1330,7 +1569,7 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
 
       {/* DEDICATED GOTHIC PANEL ROUTER (wrapped in local ModalErrorBoundary so faults never reload the app) */}
       {openSheetTab && (
-        <ModalErrorBoundary onClose={() => setOpenSheetTab(null)}>
+        <ModalErrorBoundary key={openSheetTab} onClose={() => setOpenSheetTab(null)}>
           <CrawlerSheetModal
             initialTab={openSheetTab}
             profile={profile}
@@ -1349,189 +1588,23 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
         </ModalErrorBoundary>
       )}
 
-      {/* CAMP OPTIONS / THUMBSTICK SIZE, SHARE & RESET MODAL */}
+      {/* CAMP OPTIONS / SHARED SETTINGS PANEL */}
       {showSettings && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#040307]/88 p-3">
           <GothicFiligreeFrame
             title="Sanctuary Options"
-            subtitle="Thumbstick feel, audio mix & fresh playthrough controls"
+            subtitle="Audio mix, thumbstick feel & playthrough controls"
             shapeVariant="crest"
-            onClose={() => {
-              setConfirmReset(false);
-              setShowSettings(false);
-            }}
+            onClose={() => setShowSettings(false)}
             closeLabel="Done"
             maxWidthClass="max-w-md"
           >
-            <div className="max-h-[72dvh] space-y-3.5 overflow-y-auto pr-0.5 text-xs">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-[#D6CEEA]">
-                  <span className="font-semibold">Thumbstick Preset</span>
-                  <span className="font-mono-num text-[11px] font-semibold text-[#C084FC]">
-                    {(profile.thumbstickSize ?? 'large') === 'standard'
-                      ? 'Standard'
-                      : (profile.thumbstickSize ?? 'large') === 'xlarge'
-                        ? 'Extra Large'
-                        : 'Large'}{' '}
-                    · {resolvedStickMetrics.outerSize}px
-                  </span>
-                </div>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {(
-                    [
-                      { id: 'standard', label: 'Standard' },
-                      { id: 'large', label: 'Large' },
-                      { id: 'xlarge', label: 'Extra Large' },
-                    ] as Array<{ id: ThumbstickSize; label: string }>
-                  ).map((opt) => {
-                    const active = (profile.thumbstickSize ?? 'large') === opt.id;
-                    return (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        onClick={() => onUpdateProfile({ ...profile, thumbstickSize: opt.id })}
-                        className={`min-h-[42px] text-xs font-bold cursor-pointer ${
-                          active ? 'stone-button-primary text-white' : 'stone-button text-[#D6CEEA]'
-                        }`}
-                      >
-                        {opt.label}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {/* Fine Thumbstick Scale Slider + Live Scaled Preview Ring */}
-                <label className="flex flex-col gap-1 pt-1">
-                  <span className="flex items-center justify-between text-[#D6CEEA]">
-                    <span>Fine Size Scale</span>
-                    <span className="font-mono-num text-[#C084FC]">{stickScalePct}%</span>
-                  </span>
-                  <input
-                    type="range"
-                    min="0.85"
-                    max="1.6"
-                    step="0.05"
-                    value={profile.thumbstickScale ?? 1.0}
-                    onChange={(e) =>
-                      onUpdateProfile({ ...profile, thumbstickScale: Number(e.target.value) })
-                    }
-                    className="accent-[#A855F7]"
-                  />
-                </label>
-
-                <div className="flex items-center justify-center rounded-2xl bg-[#0B0914]/85 py-2.5">
-                  <div
-                    className="relative flex items-center justify-center rounded-full transition-all duration-150"
-                    style={{
-                      width: Math.round(resolvedStickMetrics.outerSize * 0.44),
-                      height: Math.round(resolvedStickMetrics.outerSize * 0.44),
-                      background:
-                        'radial-gradient(circle, rgba(192, 132, 252, 0.24) 0%, rgba(124, 58, 237, 0.14) 52%, rgba(16, 12, 28, 0.4) 76%, transparent 100%)',
-                      boxShadow: 'inset 0 0 18px rgba(192, 132, 252, 0.28)',
-                    }}
-                  >
-                    <div
-                      className="rounded-full transition-all duration-150"
-                      style={{
-                        width: Math.round(resolvedStickMetrics.knobSize * 0.44),
-                        height: Math.round(resolvedStickMetrics.knobSize * 0.44),
-                        background:
-                          'radial-gradient(circle at 36% 32%, rgba(250, 245, 255, 0.96) 0%, rgba(216, 180, 254, 0.88) 46%, rgba(147, 51, 234, 0.62) 100%)',
-                        boxShadow: '0 0 16px rgba(192, 132, 252, 0.65)',
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <label className="flex flex-col gap-1.5 border-t border-white/[0.06] pt-2.5">
-                <span className="flex items-center justify-between text-[#D6CEEA]">
-                  <span className="flex items-center gap-1.5">
-                    <Volume2 className="h-3.5 w-3.5 text-[#C084FC]" /> Music Volume
-                  </span>
-                  <span className="font-mono-num">{Math.round(profile.musicVolume * 100)}%</span>
-                </span>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={profile.musicVolume}
-                  onChange={(e) =>
-                    onUpdateProfile({ ...profile, musicVolume: Number(e.target.value) })
-                  }
-                  className="accent-[#A855F7]"
-                />
-              </label>
-
-              <label className="flex flex-col gap-1.5">
-                <span className="flex items-center justify-between text-[#D6CEEA]">
-                  <span>SFX Volume</span>
-                  <span className="font-mono-num">{Math.round(profile.sfxVolume * 100)}%</span>
-                </span>
-                <input
-                  type="range"
-                  min="0"
-                  max="1"
-                  step="0.05"
-                  value={profile.sfxVolume}
-                  onChange={(e) =>
-                    onUpdateProfile({ ...profile, sfxVolume: Number(e.target.value) })
-                  }
-                  className="accent-[#C084FC]"
-                />
-              </label>
-
-              <div className="flex items-center justify-between border-t border-white/[0.06] pt-2.5">
-                <span className="text-[#D6CEEA]">Floating Damage Numbers</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateProfile({ ...profile, showDamageNumbers: !profile.showDamageNumbers })
-                  }
-                  className="stone-button min-h-[40px] px-4 text-xs font-bold text-[#F3EFFF] cursor-pointer"
-                >
-                  {profile.showDamageNumbers ? 'On' : 'Off'}
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between">
-                <span className="text-[#D6CEEA]">Camera Shake</span>
-                <button
-                  type="button"
-                  onClick={() => onUpdateProfile({ ...profile, screenShake: !profile.screenShake })}
-                  className="stone-button min-h-[40px] px-4 text-xs font-bold text-[#F3EFFF] cursor-pointer"
-                >
-                  {profile.screenShake ? 'On' : 'Off'}
-                </button>
-              </div>
-
-              {/* Fresh Level-1 Playthrough Reset */}
-              <div className="border-t border-white/[0.06] pt-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!confirmReset) {
-                      setConfirmReset(true);
-                    } else {
-                      onResetProfile();
-                      setConfirmReset(false);
-                      setShowSettings(false);
-                    }
-                  }}
-                  className={`flex min-h-[44px] w-full items-center justify-center gap-2 text-xs font-bold cursor-pointer ${
-                    confirmReset ? 'stone-button-crimson text-white' : 'stone-button text-[#FDA4AF]'
-                  }`}
-                >
-                  <RotateCcw className="h-4 w-4" />
-                  <span>
-                    {confirmReset
-                      ? 'Tap Again to Wipe Save to Level 1'
-                      : 'Reset Progress to Level 1'}
-                  </span>
-                </button>
-              </div>
-            </div>
+            <SettingsPanel
+              profile={profile}
+              onChangeSettings={(patch) => onUpdateProfile({ ...profile, ...patch })}
+              onResetProfile={onResetProfile}
+              onAfterReset={() => setShowSettings(false)}
+            />
           </GothicFiligreeFrame>
         </div>
       )}

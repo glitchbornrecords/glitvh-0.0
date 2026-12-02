@@ -9,6 +9,7 @@ import {
   MythicStatusEntry,
   PickedSynergyRecord,
   PlayerProfile,
+  RARITY_META,
   SkillTotalRow,
   StatBreakdownRow,
 } from '../data/types';
@@ -21,6 +22,7 @@ import {
   evaluateKeystoneEligibility,
   isMythicPowerActiveForSkills,
 } from '../data/skills';
+import { SYNERGY_CATALOG, scaleSynergyEffect } from '../data/synergies';
 import { MYTHIC_POWERS } from '../data/items';
 import { computeBestiaryProgress, isTacticalAbilityUnlocked } from '../data/glitchLore';
 import { computeContractModifiers } from '../data/longevity';
@@ -33,6 +35,7 @@ export interface RunBuildOverlay {
   pickedSynergies: PickedSynergyRecord[];
   skillDamageBonus: Record<CoreSkillId, number>;
   skillSynergyCounts?: Partial<Record<CoreSkillId, number>>;
+  skillMods?: Partial<Record<CoreSkillId, { cdrPct?: number }>>;
   extraStatBonuses: {
     maxHp: number;
     maxMp: number;
@@ -118,7 +121,7 @@ export function computeBuildTotals(
   const totalMpReg = Number(
     (
       (baseMpReg + treeMpReg + bagSnap.mpRegen + extra.mpRegen) *
-      (run?.overclockActive ? 1.8 : 1) *
+      (run?.overclockActive ? 2.1 : 1) *
       contractMods.mpRegenMult
     ).toFixed(2),
   );
@@ -141,11 +144,13 @@ export function computeBuildTotals(
   const basePhys = 12 + (level - 1) * 1.35;
   const treePhys = rank('phys_atk') * 2.2;
   const rawPhys = basePhys + treePhys + bagSnap.physAtk + extra.physAtk;
+  const keystonePhysBonus = rawPhys * (keystoneAtkMult - 1);
   const totalPhys = Number((rawPhys * keystoneAtkMult).toFixed(1));
 
   const baseMagic = 12 + (level - 1) * 1.45;
   const treeMagic = rank('magic_atk') * 2.5;
   const rawMagic = baseMagic + treeMagic + bagSnap.magicAtk + extra.magicAtk;
+  const keystoneMagicBonus = rawMagic * (keystoneAtkMult - 1);
   const totalMagic = Number((rawMagic * keystoneAtkMult).toFixed(1));
 
   const baseCrit = 10;
@@ -157,7 +162,7 @@ export function computeBuildTotals(
   if (run?.overclockActive) {
     totalCrit = flags.has('ab_overclock_mythic')
       ? 100
-      : Math.min(100, totalCrit + (flags.has('ab_overclock_common') ? 35 : 18));
+      : Math.min(100, totalCrit + (flags.has('ab_overclock_common') ? 42 : 28));
   }
 
   const baseCritDmg = 160;
@@ -168,7 +173,7 @@ export function computeBuildTotals(
   const totalAtkSpd = 100 + treeAtkSpd + bagSnap.attackSpeed + extra.attackSpeed + keystoneSpdBonus;
   const hasteMult =
     (1 + (treeAtkSpd + bagSnap.attackSpeed + extra.attackSpeed + keystoneSpdBonus) / 100) *
-    (run?.overclockActive ? (flags.has('ab_overclock_rare') ? 1.72 : 1.4) : 1) *
+    (run?.overclockActive ? (flags.has('ab_overclock_rare') ? 1.82 : 1.45) : 1) *
     (run?.mythicOverdriveActive ? 1.32 : 1);
 
   const treeMoveSpd = rank('loot_magnet') * 3 + rank('swift_guard') * 4;
@@ -182,7 +187,7 @@ export function computeBuildTotals(
   const totalArea = 100 + treeArea + bagSnap.areaScale;
 
   const treeCdr = rank('synergy_fortune') * 4;
-  const totalCdr = Math.min(60, treeCdr + bagSnap.cooldownReduction);
+  const totalCdr = Math.min(50, treeCdr + bagSnap.cooldownReduction);
   const totalBoostPower = 100 + bagSnap.boostPower;
 
   const rngBonusOrbPct =
@@ -196,8 +201,8 @@ export function computeBuildTotals(
   const riskDropLuck = profile.selectedRiskTier * 14 + contractMods.dropLuckBonus;
   const totalDropLuck = treeDropLuck + riskDropLuck + bestiary.relicLuckPct;
 
-  const baseMagnet = 2.6;
-  const treeMagnet = rank('loot_magnet') * 1.2;
+  const baseMagnet = 2.7;
+  const treeMagnet = rank('loot_magnet') * 1.25;
   const totalMagnet = baseMagnet + treeMagnet;
 
   const stats: StatBreakdownRow[] = [
@@ -205,8 +210,8 @@ export function computeBuildTotals(
     { key: 'hpRegen', label: 'HP Regen', unit: '/s', base: 0, skillTree: treeHpReg, backpack: bagSnap.hpRegen, synergies: 0, total: totalHpReg, decimals: 2 },
     { key: 'maxMp', label: 'Max MP', unit: '', base: baseMp, skillTree: treeMp, backpack: bagSnap.maxMp, synergies: extra.maxMp, total: totalMp },
     { key: 'mpRegen', label: 'MP Regen', unit: '/s', base: baseMpReg, skillTree: treeMpReg, backpack: bagSnap.mpRegen, synergies: extra.mpRegen, total: totalMpReg, decimals: 2 },
-    { key: 'physAtk', label: 'Physical ATK', unit: '', base: basePhys, skillTree: treePhys, backpack: bagSnap.physAtk, synergies: extra.physAtk, total: totalPhys, decimals: 1 },
-    { key: 'magicAtk', label: 'Magic ATK', unit: '', base: baseMagic, skillTree: treeMagic, backpack: bagSnap.magicAtk, synergies: extra.magicAtk, total: totalMagic, decimals: 1 },
+    { key: 'physAtk', label: 'Physical ATK', unit: '', base: basePhys, skillTree: treePhys + keystonePhysBonus, backpack: bagSnap.physAtk, synergies: extra.physAtk, total: totalPhys, decimals: 1 },
+    { key: 'magicAtk', label: 'Magic ATK', unit: '', base: baseMagic, skillTree: treeMagic + keystoneMagicBonus, backpack: bagSnap.magicAtk, synergies: extra.magicAtk, total: totalMagic, decimals: 1 },
     { key: 'critChance', label: 'Crit Chance', unit: '%', base: baseCrit, skillTree: treeCrit + bestiary.critChance, backpack: bagSnap.critChance, synergies: extra.critChance, total: totalCrit, decimals: 1 },
     { key: 'critDamage', label: 'Crit Damage', unit: '%', base: baseCritDmg, skillTree: treeCritDmg, backpack: bagSnap.critDamage, synergies: extra.critDamage, total: totalCritDmg },
     { key: 'attackSpeed', label: 'Attack Speed', unit: '%', base: 100, skillTree: treeAtkSpd + keystoneSpdBonus, backpack: bagSnap.attackSpeed, synergies: extra.attackSpeed, total: totalAtkSpd },
@@ -218,11 +223,35 @@ export function computeBuildTotals(
     { key: 'bossDmg', label: 'Boss Damage', unit: '%', base: 100, skillTree: bestiary.bossDamagePct, backpack: 0, synergies: 0, total: Number((100 + bestiary.bossDamagePct).toFixed(1)), decimals: 1 },
     { key: 'xpMult', label: 'RNG Bonus XP', unit: '%', base: 0, skillTree: rngBonusOrbPct, backpack: 0, synergies: shrineXpPct, total: totalRngXpPct },
     { key: 'dropLuck', label: 'Loot Luck', unit: '%', base: riskDropLuck, skillTree: treeDropLuck + bestiary.relicLuckPct, backpack: 0, synergies: 0, total: totalDropLuck },
-    { key: 'magnet', label: 'Loot Magnet', unit: 'm', base: baseMagnet, skillTree: treeMagnet, backpack: 0, synergies: 0, total: totalMagnet, decimals: 1 },
+    { key: 'magnet', label: 'Loot Magnet', unit: 'm', base: baseMagnet, skillTree: treeMagnet, backpack: 0, synergies: 0, total: totalMagnet, decimals: 2 },
   ];
 
   const pickedSynergies = run?.pickedSynergies ?? [];
   const synCounts = run?.skillSynergyCounts ?? {};
+
+  // Derive per-skill synergy CDR% matching GameSimulation.ts (or use run.skillMods directly when provided)
+  const derivedSkillCdrPct: Partial<Record<CoreSkillId, number>> = {};
+  if (!run?.skillMods && pickedSynergies.length > 0) {
+    const defById = new Map(SYNERGY_CATALOG.map((d) => [d.id, d]));
+    const seenPerSkill: Partial<Record<CoreSkillId, number>> = {};
+    // pickedSynergies is unshifted (newest first), so iterate in chronological order for <= 5 DR threshold
+    for (let i = pickedSynergies.length - 1; i >= 0; i -= 1) {
+      const syn = pickedSynergies[i];
+      const def = defById.get(syn.id);
+      if (!def || !def.requiresSkill || def.category === 'Combo') continue;
+      const sk = def.requiresSkill;
+      const nextCount = (seenPerSkill[sk] ?? 0) + 1;
+      seenPerSkill[sk] = nextCount;
+      const dr = nextCount <= 5 ? 1.0 : 0.65;
+      const eff =
+        def.synergyEffect && !def.fixedRarity && !def.isMythicCapstone
+          ? scaleSynergyEffect(def.synergyEffect, RARITY_META[syn.rarity].rollMult)
+          : def.synergyEffect;
+      if (eff?.cdrPct) {
+        derivedSkillCdrPct[sk] = Math.min(55, (derivedSkillCdrPct[sk] ?? 0) + eff.cdrPct * dr);
+      }
+    }
+  }
 
   const skills: SkillTotalRow[] = ALL_CORE_SKILL_IDS.map((skillId) => {
     const sk = CORE_SKILLS[skillId];
@@ -236,15 +265,18 @@ export function computeBuildTotals(
     const specDmgMult = 1 + specRank * specDmgStep;
     const specCdrPct =
       skillId === 'VoidSpark' || skillId === 'RiftPulse' ? specRank * 6 : 0;
+    const modCdrPct = run?.skillMods?.[skillId]?.cdrPct ?? derivedSkillCdrPct[skillId] ?? 0;
+    const combinedSkillCdrPct = Math.min(58, modCdrPct + specCdrPct);
 
     const synMult = run?.skillDamageBonus[skillId] ?? 1;
     const resonanceMult = 1 + (bagSnap.resonanceSynergyPct ?? 0) / 100;
     const lvMult = (1 + effectiveBonusLv * 0.14) * specDmgMult * synMult * resonanceMult;
     const atkStat = sk.school === 'Magic' ? totalMagic : totalPhys;
     const estDmg = Math.round(atkStat * (sk.baseDamageScale || SKILL_BASE_DMG_MULT[skillId]) * lvMult);
+    const basePostCdr = Math.max(0.16, sk.baseCooldown * (1 - combinedSkillCdrPct / 100));
     const effCd =
       sk.baseCooldown > 0
-        ? Number(((sk.baseCooldown * (1 - specCdrPct / 100)) / Math.max(0.25, hasteMult)).toFixed(2))
+        ? Number((basePostCdr / Math.max(0.25, hasteMult)).toFixed(2))
         : 0;
 
     const mythicId = SKILL_MYTHIC_MAP[skillId];

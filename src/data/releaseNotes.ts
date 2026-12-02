@@ -7,18 +7,30 @@ export interface ReleaseNoteEntry {
 }
 
 export const CURRENT_BUILD = {
-  version: '0.9.7',
+  version: '0.9.8',
   channel: 'Playtest',
   statusText: 'Up to date',
-  headline: 'Unified Painted-Ink Gothic Arenas & Highbrow Verdicts',
+  headline: 'Creative Baked-In Arenas, 6 Boss Decks, Strict MP & Brand Overhaul',
 };
 
 export const RELEASE_NOTES: ReleaseNoteEntry[] = [
   {
+    version: '0.9.8',
+    date: 'Dec 2026',
+    title: 'Creative Baked-In Arenas, 6 Boss Decks, Strict MP & Brand Overhaul',
+    status: 'Current Build',
+    highlights: [
+      'Rebuilt both static painted arenas with baked-in architectural obstacles & continuous kiting loops: Feed King (Sunken Ossuary & Black-Water Causeway with two choke-bridges) and Fateful (Fractured Midnight Trauma Ward with central Nurses Station, MRI hazard crater, open SW breach loop, playable east stretcher choke, and rebuilt gothic EXIT double doors), paired with closer hero-centered camera zoom and tangent-slide obstacle steering.',
+      'Implemented strict Magic MP economy (pause-when-dry per spell, Phantom Orbit recast floor & sustained regen drain, tightened Mana Orb drops), fixed Ember Hex delayed explosion overlap, unblocked all 42 Active Boost synergy cards, enabled true rarity scaling, and gave all 6 bosses distinct beat-coupled signature attack decks + On-Beat Active Boost bonuses.',
+      'Added paywall-ready Satchel Auto-Synergy solver (unlocked for playtest), mobile touch-Rotate drag controls, Forge Infuse iLv & non-destructive Mythic Imbue, 3 rotating Shard-refreshable Broadcast Bounties, 6-tier achievements up to 100,000 kills, per-level Risk unlocks, 3-tier highbrow extraction verdicts, and post-run Sanctuary badges (including Satchel).',
+      'Fixed Stars sprite-load crashes, Sanctuary Portal tap hitbox, mid-run Salvage duplication exploit, 60fps canvas GC/shadowBlur bottlenecks, sprite chroma-key halos, shared SettingsPanel with Master Volume, Inter + Cinzel brand typography, hardened checksummed saves, and clean PWA packaging.',
+    ],
+  },
+  {
     version: '0.9.7',
     date: 'Dec 2026',
     title: 'Unified Painted-Ink Gothic Arenas & Highbrow Verdicts',
-    status: 'Current Build',
+    status: 'Previous Build',
     highlights: [
       'Replaced procedural polygon arenas with bespoke painted-ink gothic battlegrounds for both Feed King (Chasm Clifftop Courtyard) and Fateful (Stormy Night Emergency Room Ward), matching the exact illustration craft of the Startup Splash and Sanctuary.',
       'Added matching painted-ink Y-sorted depth props (broken mossy gothic stone planters and weathered rolling hospital gurneys) with 1:1 calibrated cliff/wall collision and pixel-locked extraction rifts masked strictly inside the northern stone archway and EXIT double doors.',

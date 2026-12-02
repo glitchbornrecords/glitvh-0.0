@@ -36,11 +36,13 @@ export class TouchStickController {
   public bindElements(baseEl: HTMLDivElement | null, knobEl: HTMLDivElement | null): void {
     this.baseEl = baseEl;
     this.knobEl = knobEl;
+    this.syncSizeDom();
     this.syncDom();
   }
 
   public setConfig(size?: ThumbstickSize, scale?: number): void {
     this.metrics = getResolvedThumbstickMetrics(size ?? 'large', scale ?? 1.0);
+    this.syncSizeDom();
     this.syncDom();
   }
 
@@ -151,11 +153,27 @@ export class TouchStickController {
       // Ignore safely
     }
 
-    this.reset();
+    this.reset(true);
     return { wasTap, tapX: lx, tapY: ly };
   }
 
-  public reset(immediate = false): void {
+  public handlePointerCancel(e?: React.PointerEvent<HTMLCanvasElement>): void {
+    if (e && this.pointerId !== null && this.pointerId !== e.pointerId) {
+      return;
+    }
+    if (e) {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore safely
+      }
+    }
+    this.reset(true);
+  }
+
+  public reset(immediate = true): void {
     this.pointerId = null;
     this.active = false;
     this.knobX = 0;
@@ -184,7 +202,7 @@ export class TouchStickController {
     return { x: this.smoothVecX, y: this.smoothVecY };
   }
 
-  private syncDom(): void {
+  private syncSizeDom(): void {
     const base = this.baseEl;
     const knob = this.knobEl;
     if (!base || !knob) return;
@@ -194,12 +212,19 @@ export class TouchStickController {
     base.style.height = `${outerSize}px`;
     knob.style.width = `${knobSize}px`;
     knob.style.height = `${knobSize}px`;
+  }
+
+  private syncDom(): void {
+    const base = this.baseEl;
+    const knob = this.knobEl;
+    if (!base || !knob) return;
 
     if (!this.active) {
       base.style.opacity = '0';
       return;
     }
 
+    const { outerSize, knobSize } = this.metrics;
     const bx = this.originX - outerSize * 0.5;
     const by = this.originY - outerSize * 0.5;
     const kx = outerSize * 0.5 + this.knobX - knobSize * 0.5;

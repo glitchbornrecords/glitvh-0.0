@@ -298,7 +298,7 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     whiteHoles: 'all',
   },
 
-  // Track 2 Glitched Midnight Hospital Standard Enemies (2x2 on pure #FFFFFF — ZERO flashy outlines!)
+  // Track 2 Glitched Midnight Hospital Standard Enemies (2x2 on pure #FFFFFF — whiteHoles OFF so white coats stay solid!)
   FlatlineWisp: {
     plateUrl: hospitalEnemiesPlateUrl,
     cols: 2,
@@ -307,7 +307,7 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     row: 0,
     threshold: 226,
     keyMode: 'white',
-    whiteHoles: 'all',
+    whiteHoles: false,
   },
   FluorescentShade: {
     plateUrl: hospitalEnemiesPlateUrl,
@@ -317,7 +317,7 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     row: 0,
     threshold: 226,
     keyMode: 'white',
-    whiteHoles: 'all',
+    whiteHoles: false,
   },
   IvDripPhantom: {
     plateUrl: hospitalEnemiesPlateUrl,
@@ -327,7 +327,7 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     row: 1,
     threshold: 226,
     keyMode: 'white',
-    whiteHoles: 'all',
+    whiteHoles: false,
   },
   CodeBlueWarden: {
     plateUrl: hospitalEnemiesPlateUrl,
@@ -337,7 +337,7 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     row: 1,
     threshold: 226,
     keyMode: 'white',
-    whiteHoles: 'all',
+    whiteHoles: false,
   },
 
   // Track 1 Cartoon-Gothic Bosses (3x1 — Proxy Hound & Feed King kept!)
@@ -345,7 +345,7 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
   FeedKingMainBoss: { plateUrl: bossesTrack1PlateUrl, cols: 3, rows: 1, col: 1, row: 0, threshold: 24 },
   OverclockedSovereignBoss: { plateUrl: bossesTrack1PlateUrl, cols: 3, rows: 1, col: 2, row: 0, threshold: 24 },
 
-  // Track 2 Glitched Midnight Hospital Bosses (3x1 on pure #FFFFFF — ZERO flashy outlines!)
+  // Track 2 Glitched Midnight Hospital Bosses (3x1 on pure #FFFFFF — whiteHoles OFF so doctor/nurse garments stay intact!)
   CodeBlackMiniBoss: {
     plateUrl: hospitalBossesPlateUrl,
     cols: 3,
@@ -354,7 +354,7 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     row: 0,
     threshold: 226,
     keyMode: 'white',
-    whiteHoles: 'all',
+    whiteHoles: false,
     maxCellDim: 300,
   },
   WaitingRoomReaperBoss: {
@@ -365,7 +365,7 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     row: 0,
     threshold: 226,
     keyMode: 'white',
-    whiteHoles: 'all',
+    whiteHoles: false,
     maxCellDim: 300,
   },
   ShatteredHeartMonsterBoss: {
@@ -376,7 +376,7 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     row: 0,
     threshold: 226,
     keyMode: 'white',
-    whiteHoles: 'all',
+    whiteHoles: false,
     maxCellDim: 300,
   },
 };
@@ -711,6 +711,25 @@ const TRACK_2_UNIT_KEYS: GothicUnitKey[] = [
   'ShatteredHeartMonsterBoss',
 ];
 
+const TRACK_1_EXCLUSIVE_KEYS: GothicUnitKey[] = [
+  'DoomscrollDrone',
+  'BotFarmCaster',
+  'ModerationBrute',
+  'ProxyHoundMiniBoss',
+  'FeedKingMainBoss',
+  'OverclockedSovereignBoss',
+];
+
+const TRACK_2_EXCLUSIVE_KEYS: GothicUnitKey[] = [
+  'FlatlineWisp',
+  'FluorescentShade',
+  'IvDripPhantom',
+  'CodeBlueWarden',
+  'CodeBlackMiniBoss',
+  'WaitingRoomReaperBoss',
+  'ShatteredHeartMonsterBoss',
+];
+
 export function evictInactiveBiomeSprites(activeTheme: Exclude<BiomeVisualTheme, 'raw'>): void {
   const dropSuffix =
     activeTheme === 'fateful'
@@ -719,12 +738,48 @@ export function evictInactiveBiomeSprites(activeTheme: Exclude<BiomeVisualTheme,
         ? '::fateful'
         : null;
   if (!dropSuffix) return;
+
   for (const [k, canvas] of harmonizedCanvasCache.entries()) {
     if (k.endsWith(dropSuffix)) {
       canvas.width = 0;
       canvas.height = 0;
       harmonizedCanvasCache.delete(k);
     }
+  }
+
+  // Also evict inactive track's raw unit canvases & cached thumbnail data URLs so GPU/RAM don't accumulate across track switches
+  const inactiveKeys =
+    activeTheme === 'fateful' ? TRACK_1_EXCLUSIVE_KEYS : TRACK_2_EXCLUSIVE_KEYS;
+  const affectedPlates = new Set<string>();
+
+  for (const key of inactiveKeys) {
+    const rawCanvas = unitCanvasCache.get(key);
+    if (rawCanvas) {
+      rawCanvas.width = 0;
+      rawCanvas.height = 0;
+      unitCanvasCache.delete(key);
+    }
+    unitDataUrlCache.delete(key);
+
+    const spec = UNIT_ATLAS[key];
+    if (spec) {
+      affectedPlates.add(spec.plateUrl);
+    }
+
+    // Clear any remaining harmonized variants for this evicted unit key
+    const prefix = `${key}::`;
+    for (const [hk, hCanvas] of harmonizedCanvasCache.entries()) {
+      if (hk.startsWith(prefix)) {
+        hCanvas.width = 0;
+        hCanvas.height = 0;
+        harmonizedCanvasCache.delete(hk);
+      }
+    }
+  }
+
+  // Mark affected plates as needing re-slice if the player switches back to the evicted track later
+  for (const url of affectedPlates) {
+    loadedPlateUrls.delete(url);
   }
 }
 
@@ -744,10 +799,29 @@ export function preloadSanctuaryUnitSprites(): Promise<void> {
 
 export function preloadTrackUnitSprites(trackId: string): void {
   const isFateful = trackId === 'track_02_fateful';
-  evictInactiveBiomeSprites(isFateful ? 'fateful' : 'feed_king');
+  const theme: Exclude<BiomeVisualTheme, 'raw'> = isFateful ? 'fateful' : 'feed_king';
+  evictInactiveBiomeSprites(theme);
   const keys = isFateful ? TRACK_2_UNIT_KEYS : TRACK_1_UNIT_KEYS;
-  const uniqueUrls = new Set(keys.map((k) => UNIT_ATLAS[k].plateUrl));
-  uniqueUrls.forEach((url) => ensurePlateSliced(url, () => {}));
+
+  // Group track keys by plate URL so each plate pre-warms its harmonized canvases immediately upon slicing
+  const keysByPlate = new Map<string, GothicUnitKey[]>();
+  for (const k of keys) {
+    const url = UNIT_ATLAS[k].plateUrl;
+    const list = keysByPlate.get(url);
+    if (list) {
+      list.push(k);
+    } else {
+      keysByPlate.set(url, [k]);
+    }
+  }
+
+  keysByPlate.forEach((plateKeys, url) => {
+    ensurePlateSliced(url, () => {
+      for (const k of plateKeys) {
+        getGothicUnitSprite(k, theme);
+      }
+    });
+  });
 }
 
 function exportCompactThumbDataUrl(canvas: HTMLCanvasElement, maxDim = 144): string | null {
