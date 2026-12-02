@@ -1,0 +1,1263 @@
+/**
+ * 100% Custom Painted Dark-Gothic VFX & Pickup Renderer
+ * Drives all 9 Core Skills, 6 Active Boosts, Synergy Mutations, Constellation Keystones,
+ * Jagged-Edge Incursion Rifts, and Enemy Projectiles from 5 bespoke 2x2 painted VFX sprite plates
+ * (20 unique hand-painted sprites, additive-blended with zero basic polygon fallbacks).
+ */
+
+import plateCoreUrl from '../assets/images/vfx_plate_core_projectiles_1796167224883.jpg';
+import plateMeleeUrl from '../assets/images/vfx_plate_melee_orbits_1796167225811.jpg';
+import plateNovasUrl from '../assets/images/vfx_plate_novas_zones_1796167228718.jpg';
+import plateKeystonesUrl from '../assets/images/vfx_plate_keystone_evolutions_1796167229094.jpg';
+import plateBoostsUrl from '../assets/images/vfx_plate_boosts_rifts_1796167230068.jpg';
+import platePickupsUrl from '../assets/images/vfx_plate_pickups_1796169462222.jpg';
+import phantomGlaiveUrl from '../assets/images/vfx_phantom_saw_glaive_1796172269217.jpg';
+
+export interface AttackVisualTags {
+  // Synergy visual modifiers
+  cryo?: boolean;
+  corrosive?: boolean;
+  bleed?: boolean;
+  molten?: boolean;
+  wideArc?: boolean;
+  whirlwind?: boolean;
+  singularity?: boolean;
+  split?: boolean;
+  echoNova?: boolean;
+  mythicCapstone?: boolean;
+  // Constellation Keystone visual modifiers
+  glitchCascade?: boolean;
+  arcRail?: boolean;
+  venomEdge?: boolean;
+  sanguinePyre?: boolean;
+  kineticCleave?: boolean;
+  orbitalResonance?: boolean;
+  spellblade?: boolean;
+  crimsonOverdrive?: boolean;
+  momentumStacks?: number;
+}
+
+export interface RenderableProjectile {
+  id: number;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  radius: number;
+  color: string;
+  skillKey: string;
+  fromEnemy?: boolean;
+  isBlightOrb?: boolean;
+  isGlitchBolt?: boolean;
+  isSplitShard?: boolean;
+  isHomingSpore?: boolean;
+  pierce: number;
+  life: number;
+  vfxTags?: AttackVisualTags;
+}
+
+export interface RenderableZone {
+  x: number;
+  y: number;
+  radius: number;
+  life: number;
+  maxLife: number;
+  color: string;
+  kind: 'acid' | 'magma' | 'pylon' | 'emberDelay';
+  skillKey?: string;
+  vfxTags?: AttackVisualTags;
+}
+
+export interface RenderableVfx {
+  kind:
+    | 'ring'
+    | 'line'
+    | 'cone'
+    | 'slash'
+    | 'beam'
+    | 'spike'
+    | 'burst'
+    | 'whip'
+    | 'vortex'
+    | 'edgeRift';
+  x: number;
+  y: number;
+  x2?: number;
+  y2?: number;
+  angle?: number;
+  arc?: number;
+  radius?: number;
+  color: string;
+  life: number;
+  maxLife: number;
+  width?: number;
+  skillKey?: string;
+  vfxTags?: AttackVisualTags;
+}
+
+export interface RenderablePickup {
+  id: number;
+  kind: 'xp' | 'mana' | 'hp' | 'chest';
+  x: number;
+  y: number;
+  value?: number;
+  xpTier?: 1 | 2 | 3;
+  isRngBonus?: boolean;
+  magnetized: boolean;
+  isBossChest?: boolean;
+}
+
+type ToScreenFn = (wx: number, wy: number) => { x: number; y: number };
+type PlateKey = 'core' | 'melee' | 'novas' | 'keystones' | 'boosts' | 'pickups';
+
+let vfxWorldToPx = 28;
+
+export function setVfxWorldScale(px: number): void {
+  vfxWorldToPx = Math.max(18, Math.min(48, px));
+}
+
+const PLATE_URLS: Record<PlateKey, string> = {
+  core: plateCoreUrl,
+  melee: plateMeleeUrl,
+  novas: plateNovasUrl,
+  keystones: plateKeystonesUrl,
+  boosts: plateBoostsUrl,
+  pickups: platePickupsUrl,
+};
+
+interface CachedPlateEntry {
+  img: HTMLImageElement | null;
+  ready: boolean;
+  quads: Array<HTMLCanvasElement | null>;
+}
+
+const plateCache: Partial<Record<PlateKey, CachedPlateEntry>> = {};
+
+/**
+ * Pre-bakes a single quadrant onto a compact 160x160 tile with generous inner crop
+ * (stripping any quadrant divider seams) and a smooth radial edge-feather alpha mask so
+ * every sprite melts into the battlefield with zero hard edges and minimal GPU RAM.
+ */
+function bakeFeatheredQuad(
+  img: HTMLImageElement,
+  quad: 0 | 1 | 2 | 3,
+  padFrac: number,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined' || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+    return null;
+  }
+  const tileSize = 160;
+  const off = document.createElement('canvas');
+  off.width = tileSize;
+  off.height = tileSize;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+
+  const hw = img.naturalWidth * 0.5;
+  const hh = img.naturalHeight * 0.5;
+  const padX = hw * padFrac;
+  const padY = hh * padFrac;
+  const sx = (quad % 2 === 1 ? hw : 0) + padX;
+  const sy = (quad >= 2 ? hh : 0) + padY;
+  const sw = hw - padX * 2;
+  const sh = hh - padY * 2;
+
+  octx.drawImage(img, sx, sy, sw, sh, 0, 0, tileSize, tileSize);
+
+  // Soft radial edge feather mask (100% opaque across core, smoothly dissolving to 0 at edges)
+  octx.globalCompositeOperation = 'destination-in';
+  const mask = octx.createRadialGradient(
+    tileSize * 0.5,
+    tileSize * 0.5,
+    tileSize * 0.28,
+    tileSize * 0.5,
+    tileSize * 0.5,
+    tileSize * 0.495,
+  );
+  mask.addColorStop(0, 'rgba(255,255,255,1)');
+  mask.addColorStop(0.68, 'rgba(255,255,255,0.96)');
+  mask.addColorStop(0.88, 'rgba(255,255,255,0.42)');
+  mask.addColorStop(1, 'rgba(255,255,255,0)');
+  octx.fillStyle = mask;
+  octx.fillRect(0, 0, tileSize, tileSize);
+
+  return off;
+}
+
+function ensurePlatesPreloaded(): void {
+  if (typeof Image === 'undefined') return;
+  for (const key of Object.keys(PLATE_URLS) as PlateKey[]) {
+    if (!plateCache[key]) {
+      const img = new Image();
+      const entry: CachedPlateEntry = { img, ready: false, quads: [null, null, null, null] };
+      const padFrac = key === 'pickups' ? 0.08 : 0.06;
+      img.onload = () => {
+        entry.quads = [
+          bakeFeatheredQuad(img, 0, padFrac),
+          bakeFeatheredQuad(img, 1, padFrac),
+          bakeFeatheredQuad(img, 2, padFrac),
+          bakeFeatheredQuad(img, 3, padFrac),
+        ];
+        entry.ready = true;
+        // Release the full raw source bitmap (~4MB per plate) now that compact quads are baked
+        img.onload = null;
+        img.onerror = null;
+        img.src = '';
+        entry.img = null;
+      };
+      img.onerror = () => {
+        img.onload = null;
+        img.onerror = null;
+        entry.img = null;
+      };
+      img.src = PLATE_URLS[key];
+      plateCache[key] = entry;
+    }
+  }
+}
+
+function getPlateEntry(key: PlateKey): CachedPlateEntry | null {
+  ensurePlatesPreloaded();
+  const entry = plateCache[key];
+  return entry && entry.ready ? entry : null;
+}
+
+/**
+ * Draws a single pre-feathered quadrant (0=TL, 1=TR, 2=BL, 3=BR) from one of our 6 painted
+ * 2x2 dark-background VFX/Pickup atlases using additive ('lighter') blending with zero
+ * frame edges, zero box borders, and smooth radial falloff.
+ */
+function drawSpriteQuad(
+  ctx: CanvasRenderingContext2D,
+  plate: PlateKey,
+  quad: 0 | 1 | 2 | 3,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number,
+  alpha = 0.94,
+): boolean {
+  const entry = getPlateEntry(plate);
+  if (!entry) return false;
+  const cachedTile = entry.quads[quad];
+  if (!cachedTile) return false;
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.drawImage(cachedTile, dx, dy, dw, dh);
+  ctx.restore();
+  return true;
+}
+
+interface CachedSingleSprite {
+  img: HTMLImageElement | null;
+  ready: boolean;
+  canvas: HTMLCanvasElement | null;
+}
+
+let phantomGlaiveCache: CachedSingleSprite | null = null;
+
+function bakeFeatheredFullSprite(img: HTMLImageElement, padFrac = 0.04): HTMLCanvasElement | null {
+  if (typeof document === 'undefined' || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+    return null;
+  }
+  const tileSize = 192;
+  const off = document.createElement('canvas');
+  off.width = tileSize;
+  off.height = tileSize;
+  const octx = off.getContext('2d');
+  if (!octx) return null;
+
+  const padX = img.naturalWidth * padFrac;
+  const padY = img.naturalHeight * padFrac;
+  octx.drawImage(
+    img,
+    padX,
+    padY,
+    img.naturalWidth - padX * 2,
+    img.naturalHeight - padY * 2,
+    0,
+    0,
+    tileSize,
+    tileSize,
+  );
+
+  octx.globalCompositeOperation = 'destination-in';
+  const mask = octx.createRadialGradient(
+    tileSize * 0.5,
+    tileSize * 0.5,
+    tileSize * 0.34,
+    tileSize * 0.5,
+    tileSize * 0.5,
+    tileSize * 0.495,
+  );
+  mask.addColorStop(0, 'rgba(255,255,255,1)');
+  mask.addColorStop(0.75, 'rgba(255,255,255,0.96)');
+  mask.addColorStop(0.92, 'rgba(255,255,255,0.4)');
+  mask.addColorStop(1, 'rgba(255,255,255,0)');
+  octx.fillStyle = mask;
+  octx.fillRect(0, 0, tileSize, tileSize);
+
+  return off;
+}
+
+function ensurePhantomGlaiveLoaded(): CachedSingleSprite | null {
+  if (typeof Image === 'undefined') return null;
+  if (!phantomGlaiveCache) {
+    const img = new Image();
+    const entry: CachedSingleSprite = { img, ready: false, canvas: null };
+    img.onload = () => {
+      entry.canvas = bakeFeatheredFullSprite(img, 0.03);
+      entry.ready = true;
+      img.onload = null;
+      img.onerror = null;
+      img.src = '';
+      entry.img = null;
+    };
+    img.onerror = () => {
+      img.onload = null;
+      img.onerror = null;
+      entry.img = null;
+    };
+    img.src = phantomGlaiveUrl;
+    phantomGlaiveCache = entry;
+  }
+  return phantomGlaiveCache.ready && phantomGlaiveCache.canvas ? phantomGlaiveCache : null;
+}
+
+function drawPhantomGlaiveSprite(
+  ctx: CanvasRenderingContext2D,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number,
+  alpha = 0.98,
+): boolean {
+  const entry = ensurePhantomGlaiveLoaded();
+  if (!entry || !entry.canvas) return false;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.drawImage(entry.canvas, dx, dy, dw, dh);
+  ctx.restore();
+  return true;
+}
+
+/**
+ * Call when starting a combat run so all 6 VFX plates + Floating Runic Saw-Glaive bake
+ * smoothly on demand (avoiding 28MB of unused bitmap RAM while browsing Sanctuary).
+ */
+export function preloadCombatVfx(): void {
+  if (typeof window === 'undefined') return;
+  ensurePlatesPreloaded();
+  ensurePhantomGlaiveLoaded();
+}
+
+/**
+ * Bespoke Painted Soft-Glow Pickup Drops:
+ * - Tier 1 (1 XP): Sapphire Soul Mote Wisp (quad 0)
+ * - Tier 2 (3 XP): Amethyst-Violet Crystal Shard (quad 1)
+ * - Tier 3 (5 XP): Radiant Golden-Violet Starlight Prism (quad 2)
+ * - Health Essence: Lush Crimson-Ruby Heart-Drop Orb (quad 3)
+ * - Mana Essence: Ethereal Cyan-Sapphire Wisp
+ * - Vault Chests: Painted 2.5D Relic Chest with soft atmospheric glow
+ */
+export function drawPickupAnimated(
+  ctx: CanvasRenderingContext2D,
+  p: RenderablePickup,
+  toScreen: ToScreenFn,
+  simTime: number,
+  chestSpriteCanvas: HTMLCanvasElement | null,
+): void {
+  const sp = toScreen(p.x, p.y);
+  ctx.save();
+
+  if (p.kind === 'chest') {
+    const pulse = 1 + Math.sin(simTime * 3.6 + p.id) * 0.06;
+    const bob = Math.sin(simTime * 2.8 + p.id) * 2.2;
+
+    // Soft grounded shadow pool beneath the Iron-Bound Reliquary
+    const shGrad = ctx.createRadialGradient(sp.x, sp.y + 5, 4, sp.x, sp.y + 5, p.isBossChest ? 34 : 28);
+    shGrad.addColorStop(0, 'rgba(4, 3, 10, 0.65)');
+    shGrad.addColorStop(1, 'rgba(4, 3, 10, 0)');
+    ctx.fillStyle = shGrad;
+    ctx.beginPath();
+    ctx.ellipse(sp.x, sp.y + 5, p.isBossChest ? 34 : 28, p.isBossChest ? 15 : 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle atmospheric violet/gold aura behind the reliquary seam
+    drawSpriteQuad(
+      ctx,
+      'boosts',
+      1,
+      sp.x - 36 * pulse,
+      sp.y - 28 * pulse + bob,
+      72 * pulse,
+      58 * pulse,
+      p.isBossChest ? 0.44 : 0.28,
+    );
+
+    if (chestSpriteCanvas) {
+      const drawH = p.isBossChest ? 64 : 52;
+      const aspect = chestSpriteCanvas.width / Math.max(1, chestSpriteCanvas.height);
+      const drawW = drawH * aspect;
+      ctx.drawImage(
+        chestSpriteCanvas,
+        sp.x - drawW * 0.5,
+        sp.y - drawH * 0.82 + bob,
+        drawW,
+        drawH,
+      );
+    }
+
+    ctx.font = '700 10.5px "Cinzel", Georgia, serif';
+    ctx.textAlign = 'center';
+    ctx.shadowColor = 'rgba(4, 3, 10, 0.94)';
+    ctx.shadowBlur = 8;
+    ctx.shadowOffsetY = 1.5;
+    const lbl = p.isBossChest ? 'Boss Reliquary' : 'Cursed Reliquary';
+    ctx.fillStyle = p.isBossChest ? '#FDE68A' : '#E9D5FF';
+    ctx.fillText(lbl, sp.x, sp.y + 22);
+    ctx.shadowBlur = 0;
+    ctx.restore();
+    return;
+  }
+
+  const bob = Math.sin(simTime * 4.6 + p.id * 1.37) * 3.2;
+  const cy = sp.y - 9 + bob;
+  const scale = vfxWorldToPx / 29;
+
+  // Soft diffused ground shadow (zero sharp edges)
+  const shR = 9 * scale;
+  const shGrad = ctx.createRadialGradient(sp.x, sp.y + 4, 1, sp.x, sp.y + 4, shR);
+  shGrad.addColorStop(0, 'rgba(4, 3, 9, 0.48)');
+  shGrad.addColorStop(1, 'rgba(4, 3, 9, 0)');
+  ctx.fillStyle = shGrad;
+  ctx.beginPath();
+  ctx.ellipse(sp.x, sp.y + 4, shR, shR * 0.45, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (p.kind === 'xp') {
+    const val = p.value ?? 1;
+    const tier: 1 | 2 | 3 = p.xpTier ?? (val >= 5 ? 3 : val >= 3 ? 2 : 1);
+    const quad: 0 | 1 | 2 = tier === 3 ? 2 : tier === 2 ? 1 : 0;
+    const pulse = 1 + Math.sin(simTime * 5.2 + p.id) * 0.06;
+    const baseSize = (tier === 3 ? 42 : tier === 2 ? 34 : 26) * scale * (p.magnetized ? 1.12 : 1) * pulse;
+
+    // Soft atmospheric ambient halo beneath the painted orb
+    const haloR = baseSize * 0.62;
+    const halo = ctx.createRadialGradient(sp.x, cy, 1, sp.x, cy, haloR);
+    if (tier === 3) {
+      halo.addColorStop(0, 'rgba(251, 191, 36, 0.42)');
+      halo.addColorStop(0.55, 'rgba(192, 132, 252, 0.22)');
+      halo.addColorStop(1, 'rgba(192, 132, 252, 0)');
+    } else if (tier === 2) {
+      halo.addColorStop(0, 'rgba(192, 132, 252, 0.40)');
+      halo.addColorStop(0.55, 'rgba(139, 92, 246, 0.18)');
+      halo.addColorStop(1, 'rgba(139, 92, 246, 0)');
+    } else {
+      halo.addColorStop(0, 'rgba(56, 189, 248, 0.34)');
+      halo.addColorStop(0.55, 'rgba(99, 102, 241, 0.14)');
+      halo.addColorStop(1, 'rgba(56, 189, 248, 0)');
+    }
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(sp.x, cy, haloR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Painted feathered XP sprite from vfx_plate_pickups
+    const drew = drawSpriteQuad(
+      ctx,
+      'pickups',
+      quad,
+      sp.x - baseSize * 0.5,
+      cy - baseSize * 0.5,
+      baseSize,
+      baseSize,
+      0.98,
+    );
+    if (!drew) {
+      // Soft radial-only fallback before image finishes decoding (zero hard strokes)
+      const fb = ctx.createRadialGradient(sp.x, cy, 0, sp.x, cy, baseSize * 0.32);
+      fb.addColorStop(0, '#FFFFFF');
+      fb.addColorStop(0.45, tier === 3 ? '#FBBF24' : tier === 2 ? '#C084FC' : '#38BDF8');
+      fb.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = fb;
+      ctx.beginPath();
+      ctx.arc(sp.x, cy, baseSize * 0.32, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (p.kind === 'hp') {
+    const pulse = 1 + Math.sin(simTime * 4.4 + p.id) * 0.07;
+    const sz = 36 * scale * pulse;
+    const halo = ctx.createRadialGradient(sp.x, cy, 2, sp.x, cy, sz * 0.65);
+    halo.addColorStop(0, 'rgba(244, 63, 94, 0.44)');
+    halo.addColorStop(0.55, 'rgba(225, 29, 72, 0.18)');
+    halo.addColorStop(1, 'rgba(225, 29, 72, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(sp.x, cy, sz * 0.65, 0, Math.PI * 2);
+    ctx.fill();
+
+    const drew = drawSpriteQuad(ctx, 'pickups', 3, sp.x - sz * 0.5, cy - sz * 0.5, sz, sz, 0.98);
+    if (!drew) {
+      const fb = ctx.createRadialGradient(sp.x, cy, 0, sp.x, cy, sz * 0.35);
+      fb.addColorStop(0, '#FFE4E6');
+      fb.addColorStop(0.5, '#F43F5E');
+      fb.addColorStop(1, 'rgba(225, 29, 72, 0)');
+      ctx.fillStyle = fb;
+      ctx.beginPath();
+      ctx.arc(sp.x, cy, sz * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // Mana essence: soft sapphire luminescence
+    const pulse = 1 + Math.sin(simTime * 5.0 + p.id) * 0.07;
+    const sz = 28 * scale * pulse;
+    const halo = ctx.createRadialGradient(sp.x, cy, 2, sp.x, cy, sz * 0.65);
+    halo.addColorStop(0, 'rgba(56, 189, 248, 0.44)');
+    halo.addColorStop(0.6, 'rgba(37, 99, 235, 0.16)');
+    halo.addColorStop(1, 'rgba(37, 99, 235, 0)');
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(sp.x, cy, sz * 0.65, 0, Math.PI * 2);
+    ctx.fill();
+
+    drawSpriteQuad(ctx, 'pickups', 0, sp.x - sz * 0.5, cy - sz * 0.5, sz, sz, 0.96);
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Painted Animated Ground Zones:
+ * - EmberHex Occult Hexagram Seal (evolves with Sanguine Pyre / Supernova Core inferno vortex!)
+ * - Molten Magma Fissure (Cinder Crown mythic)
+ * - Bubbling Acid Mist Cloud Ring
+ * - Tesla Pylon Runic Conduit
+ */
+export function drawGroundZoneAnimated(
+  ctx: CanvasRenderingContext2D,
+  z: RenderableZone,
+  toScreen: ToScreenFn,
+  simTime: number,
+): void {
+  const sp = toScreen(z.x, z.y);
+  const zrx = z.radius * vfxWorldToPx;
+  const prog = 1 - Math.max(0, z.life / Math.max(0.01, z.maxLife));
+  const tags = z.vfxTags;
+
+  ctx.save();
+  ctx.translate(sp.x, sp.y);
+  ctx.scale(1, 0.82);
+
+  if (z.kind === 'emberDelay') {
+    const isRiftEcho = z.skillKey === 'RiftPulse';
+    const isSupernova = Boolean(tags?.mythicCapstone || tags?.sanguinePyre);
+
+    if (isRiftEcho) {
+      ctx.save();
+      ctx.rotate(-simTime * 3.2);
+      drawSpriteQuad(ctx, 'keystones', 3, -zrx * 1.15, -zrx * 1.15, zrx * 2.3, zrx * 2.3, 0.55 + prog * 0.42);
+      ctx.restore();
+    } else {
+      // Rotating painted molten-amber occult hexagram ritual seal
+      ctx.save();
+      ctx.rotate(simTime * (1.6 + prog * 2.4));
+      drawSpriteQuad(
+        ctx,
+        'novas',
+        0,
+        -zrx * 1.18,
+        -zrx * 1.18,
+        zrx * 2.36,
+        zrx * 2.36,
+        0.58 + prog * 0.42,
+      );
+      ctx.restore();
+
+      // Charging inner detonation bloom
+      const chargeR = zrx * (0.28 + prog * 0.86);
+      drawSpriteQuad(
+        ctx,
+        isSupernova ? 'keystones' : 'novas',
+        isSupernova ? 2 : 1,
+        -chargeR,
+        -chargeR,
+        chargeR * 2,
+        chargeR * 2,
+        0.22 + prog * 0.52,
+      );
+
+      // Spellblade / Cryo synergy harmonic overlay
+      if (tags?.spellblade) {
+        ctx.save();
+        ctx.rotate(-simTime * 2.2);
+        drawSpriteQuad(ctx, 'boosts', 1, -zrx * 1.1, -zrx * 1.1, zrx * 2.2, zrx * 2.2, 0.42);
+        ctx.restore();
+      }
+    }
+  } else if (z.kind === 'magma') {
+    const fade = Math.min(1, z.life * 1.5);
+    ctx.save();
+    ctx.rotate(simTime * 0.9);
+    drawSpriteQuad(ctx, 'keystones', 2, -zrx * 1.12, -zrx * 1.12, zrx * 2.24, zrx * 2.24, 0.78 * fade);
+    ctx.restore();
+    ctx.save();
+    ctx.rotate(-simTime * 0.55);
+    drawSpriteQuad(ctx, 'novas', 0, -zrx * 0.96, -zrx * 0.96, zrx * 1.92, zrx * 1.92, 0.45 * fade);
+    ctx.restore();
+  } else if (z.kind === 'acid') {
+    const fade = Math.min(1, z.life * 1.4);
+    const pulse = 1 + Math.sin(simTime * 3.8) * 0.05;
+    ctx.save();
+    ctx.rotate(simTime * 0.65);
+    drawSpriteQuad(
+      ctx,
+      'novas',
+      3,
+      -zrx * 1.24 * pulse,
+      -zrx * 1.24 * pulse,
+      zrx * 2.48 * pulse,
+      zrx * 2.48 * pulse,
+      0.88 * fade,
+    );
+    ctx.restore();
+    ctx.save();
+    ctx.rotate(-simTime * 1.15);
+    drawSpriteQuad(ctx, 'core', 3, -zrx * 0.78, -zrx * 0.78, zrx * 1.56, zrx * 1.56, 0.48 * fade);
+    ctx.restore();
+
+    // Bubbling dark-comic emerald acid vapor rings inside the corrosive fissure
+    ctx.save();
+    ctx.globalAlpha = fade * 0.68;
+    for (let b = 0; b < 5; b += 1) {
+      const bPhase = (simTime * 1.15 + b * 0.21) % 1;
+      const bAng = b * 1.37 + Math.floor(simTime * 0.8 + b) * 0.6;
+      const dist = zrx * (0.18 + (b % 3) * 0.24);
+      const bx = Math.cos(bAng) * dist;
+      const by = Math.sin(bAng) * dist - bPhase * 12;
+      const br = 2.5 + bPhase * 6.5;
+      ctx.strokeStyle = '#86EFAC';
+      ctx.lineWidth = 1.6 * (1 - bPhase) + 0.5;
+      ctx.beginPath();
+      ctx.arc(bx, by, br, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  } else if (z.kind === 'pylon') {
+    const fade = Math.min(1, z.life * 1.5);
+    ctx.save();
+    ctx.rotate(simTime * 2.2);
+    drawSpriteQuad(ctx, 'boosts', 1, -zrx * 1.05, -zrx * 1.05, zrx * 2.1, zrx * 2.1, 0.75 * fade);
+    ctx.restore();
+    ctx.save();
+    ctx.scale(1, 1 / 0.82);
+    ctx.rotate(-Math.PI * 0.5);
+    drawSpriteQuad(ctx, 'core', 2, -4, -22, 68, 44, 0.9 * fade);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * 100% Custom Painted Animated Projectiles for Every Skill + Active Boost + Synergy + Keystone
+ */
+export function drawProjectileAnimated(
+  ctx: CanvasRenderingContext2D,
+  p: RenderableProjectile,
+  toScreen: ToScreenFn,
+  simTime: number,
+): void {
+  const sp = toScreen(p.x, p.y);
+  const ang = Math.atan2(p.vy * 0.82, p.vx);
+  const py = sp.y - 12;
+  const tags = p.vfxTags;
+  const scale = vfxWorldToPx / 29;
+
+  ctx.save();
+  ctx.translate(sp.x, py);
+
+  // Enemy dark-matter abyssal projectile (painted crimson-violet rift core)
+  if (p.fromEnemy) {
+    ctx.rotate(ang);
+    const sz = Math.max(22, p.radius * vfxWorldToPx * 2.4);
+    drawSpriteQuad(ctx, 'boosts', 3, -sz * 0.65, -sz * 0.45, sz * 1.35, sz * 0.9, 0.96);
+    drawSpriteQuad(ctx, 'boosts', 2, -sz * 0.25, -sz * 0.28, sz * 0.6, sz * 0.56, 0.52);
+    ctx.restore();
+    return;
+  }
+
+  // 1. BLIGHT ORB (+ Homing Spore Splinters + Corrosive/Singularity/Mythic Evolutions)
+  if (p.isBlightOrb || p.skillKey === 'BlightOrb') {
+    if (p.isHomingSpore) {
+      const r = 16 * scale;
+      ctx.rotate(simTime * 5.5 + p.id);
+      drawSpriteQuad(ctx, 'core', 3, -r, -r, r * 2, r * 2, 0.95);
+    } else {
+      const rad = Math.max(18, p.radius * vfxWorldToPx * 1.08);
+      // Base swirling emerald toxic spore orb
+      ctx.save();
+      ctx.rotate(simTime * 2.6 + p.id);
+      drawSpriteQuad(ctx, 'core', 3, -rad * 1.22, -rad * 1.22, rad * 2.44, rad * 2.44, 0.96);
+      ctx.restore();
+
+      // Synergy/Mythic evolutions: Corrosive Mist ring + Abyssal Singularity swirl
+      if (tags?.corrosive || tags?.mythicCapstone || tags?.venomEdge) {
+        ctx.save();
+        ctx.rotate(-simTime * 1.9);
+        drawSpriteQuad(
+          ctx,
+          tags?.mythicCapstone ? 'keystones' : 'novas',
+          3,
+          -rad * 1.32,
+          -rad * 1.32,
+          rad * 2.64,
+          rad * 2.64,
+          0.68,
+        );
+        ctx.restore();
+      }
+      if (tags?.spellblade) {
+        drawSpriteQuad(ctx, 'boosts', 1, -rad * 1.15, -rad * 1.15, rad * 2.3, rad * 2.3, 0.42);
+      }
+    }
+    ctx.restore();
+    return;
+  }
+
+  // 2. GLITCH BOLT (+ Glitch Cascade / Prismatic Annihilation / Cryo / Corrosive / Spellblade)
+  if (p.skillKey === 'GlitchBolt' || p.isGlitchBolt) {
+    ctx.rotate(ang);
+    const isEvolved = Boolean(tags?.glitchCascade || tags?.mythicCapstone || tags?.arcRail);
+    const w = (p.isSplitShard ? 40 : isEvolved ? 64 : 54) * scale;
+    const h = (p.isSplitShard ? 26 : isEvolved ? 38 : 34) * scale;
+
+    if (isEvolved && !p.isSplitShard) {
+      // Prismatic cyan-magenta spiral rail-spear keystone/mythic form!
+      drawSpriteQuad(ctx, 'keystones', 0, -w * 0.68, -h * 0.5, w * 1.18, h, 0.98);
+      drawSpriteQuad(ctx, 'core', 0, -w * 0.52, -h * 0.42, w * 0.95, h * 0.84, 0.45);
+    } else {
+      drawSpriteQuad(ctx, 'core', 0, -w * 0.64, -h * 0.5, w * 1.14, h, 0.98);
+    }
+
+    // Synergy elemental overlays
+    if (tags?.cryo) {
+      drawSpriteQuad(ctx, 'core', 2, -w * 0.62, -h * 0.36, w * 0.95, h * 0.72, 0.48);
+    }
+    if (tags?.corrosive || tags?.venomEdge) {
+      drawSpriteQuad(ctx, 'core', 3, -h * 0.42, -h * 0.42, h * 0.84, h * 0.84, 0.55);
+    }
+    if (tags?.spellblade) {
+      drawSpriteQuad(ctx, 'boosts', 2, -h * 0.38, -h * 0.38, h * 0.76, h * 0.76, 0.52);
+    }
+    ctx.restore();
+    return;
+  }
+
+  // 3. RIVET SHOT (+ Arc Railgun Keystone / Executioner Rail Mythic / Venom Edge / Bleed)
+  if (p.skillKey === 'RivetShot') {
+    ctx.rotate(ang);
+    const isRail = Boolean(tags?.arcRail || tags?.mythicCapstone || p.pierce >= 5);
+    const w = (p.isSplitShard ? 36 : isRail ? 70 : 56) * scale;
+    const h = (p.isSplitShard ? 24 : isRail ? 38 : 32) * scale;
+
+    if (isRail) {
+      // Arc Railgun / Mythic Rail evolution: hyper-charged plasma spiral rail-spear + superheated rivet core
+      drawSpriteQuad(ctx, 'keystones', 0, -w * 0.72, -h * 0.54, w * 1.24, h * 1.08, 0.98);
+      drawSpriteQuad(ctx, 'core', 1, -w * 0.58, -h * 0.4, w * 1.02, h * 0.8, 0.62);
+    } else {
+      drawSpriteQuad(ctx, 'core', 1, -w * 0.66, -h * 0.5, w * 1.15, h, 0.98);
+    }
+
+    // Keystone Venom Edge / Corrosive venom coating
+    if (tags?.venomEdge || tags?.corrosive) {
+      drawSpriteQuad(ctx, 'novas', 3, -h * 0.58, -h * 0.58, h * 1.16, h * 1.16, 0.58);
+    }
+    if (tags?.bleed || tags?.crimsonOverdrive) {
+      drawSpriteQuad(ctx, 'boosts', 0, -w * 0.48, -h * 0.36, w * 0.88, h * 0.72, 0.44);
+    }
+    ctx.restore();
+    return;
+  }
+
+  // 4. CRIMSON BOLT & FEED SHARD ACTIVE BOOSTS
+  if (p.skillKey === 'CrimsonBolt' || p.skillKey === 'FeedShard') {
+    ctx.rotate(ang);
+    const w = 64 * scale;
+    const h = 36 * scale;
+    drawSpriteQuad(ctx, 'boosts', 0, -w * 0.66, -h * 0.5, w * 1.18, h, 0.98);
+    drawSpriteQuad(ctx, 'boosts', 2, -h * 0.3, -h * 0.4, h * 0.75, h * 0.8, 0.42);
+    ctx.restore();
+    return;
+  }
+
+  // 5. PHANTOM ORBIT (Split Floating Runic Saw-Glaive wave)
+  if (p.skillKey === 'PhantomOrbit') {
+    ctx.rotate(simTime * 14 + p.id);
+    const sz = 44 * scale;
+    if (!drawPhantomGlaiveSprite(ctx, -sz * 0.5, -sz * 0.5, sz, sz, 0.98)) {
+      drawSpriteQuad(ctx, 'melee', 3, -sz * 0.5, -sz * 0.5, sz, sz, 0.96);
+    }
+    if (tags?.orbitalResonance || tags?.mythicCapstone) {
+      drawSpriteQuad(ctx, 'boosts', 1, -sz * 0.52, -sz * 0.52, sz * 1.04, sz * 1.04, 0.44);
+    }
+    ctx.restore();
+    return;
+  }
+
+  // 6. ORBITAL SAW (Legendary ejected buzzsaw blade)
+  if (p.skillKey === 'OrbitalSaw') {
+    ctx.rotate(simTime * 15 + p.id);
+    const sz = 48 * scale;
+    drawSpriteQuad(ctx, 'melee', 3, -sz * 0.5, -sz * 0.5, sz, sz, 0.98);
+    ctx.restore();
+    return;
+  }
+
+  // 7. PHYSICAL STAB (Reaper Butcher crescent shockwave projectile)
+  if (p.skillKey === 'PhysicalStab') {
+    ctx.rotate(ang);
+    const sz = 56 * scale;
+    drawSpriteQuad(ctx, 'melee', 0, -sz * 0.45, -sz * 0.5, sz, sz, 0.98);
+    if (tags?.venomEdge) {
+      drawSpriteQuad(ctx, 'novas', 3, -sz * 0.4, -sz * 0.4, sz * 0.8, sz * 0.8, 0.46);
+    }
+    ctx.restore();
+    return;
+  }
+
+  // 8. EMBER HEX / RIFT PULSE SHRAPNEL & COMPANION HELPER SHARDS (zero raw polygons!)
+  ctx.rotate(ang);
+  if (p.skillKey === 'EmberHex') {
+    const sz = 32 * scale;
+    drawSpriteQuad(ctx, 'novas', 1, -sz * 0.5, -sz * 0.5, sz, sz, 0.95);
+  } else if (p.skillKey === 'RiftPulse') {
+    const sz = 36 * scale;
+    drawSpriteQuad(ctx, 'novas', 2, -sz * 0.5, -sz * 0.5, sz, sz, 0.95);
+  } else {
+    const sz = 34 * scale;
+    drawSpriteQuad(ctx, 'core', 0, -sz * 0.6, -sz * 0.4, sz * 1.1, sz * 0.8, 0.92);
+  }
+  ctx.restore();
+}
+
+/**
+ * Painted Floating Runic Saw-Glaive Renderer for Phantom Orbit (called directly from GameSimulation)
+ */
+export function drawPhantomOrbitBlade(
+  ctx: CanvasRenderingContext2D,
+  screenX: number,
+  screenY: number,
+  orbitAngle: number,
+  simTime: number,
+  tags?: AttackVisualTags,
+): void {
+  const scale = vfxWorldToPx / 29;
+  const isResonant = Boolean(tags?.orbitalResonance || tags?.mythicCapstone);
+  const sz = (isResonant ? 54 : 44) * scale;
+
+  ctx.save();
+  ctx.translate(screenX, screenY - 12);
+
+  // Soft spectral-teal ambient glow underneath the saw-glaive
+  const glowR = sz * 0.58;
+  const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, glowR);
+  glow.addColorStop(0, isResonant ? 'rgba(192, 132, 252, 0.42)' : 'rgba(45, 212, 191, 0.34)');
+  glow.addColorStop(0.6, 'rgba(56, 189, 248, 0.14)');
+  glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(0, 0, glowR, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (isResonant) {
+    ctx.save();
+    ctx.rotate(-simTime * 5.2);
+    drawSpriteQuad(ctx, 'boosts', 1, -sz * 0.58, -sz * 0.58, sz * 1.16, sz * 1.16, 0.38);
+    ctx.restore();
+  }
+  if (tags?.corrosive || tags?.venomEdge) {
+    drawSpriteQuad(ctx, 'core', 3, -sz * 0.44, -sz * 0.44, sz * 0.88, sz * 0.88, 0.4);
+  }
+
+  // Crisp high-RPM self-spin + orbital alignment for the Floating Runic Saw-Glaive
+  ctx.rotate(orbitAngle + simTime * 9.5);
+  if (!drawPhantomGlaiveSprite(ctx, -sz * 0.52, -sz * 0.52, sz * 1.04, sz * 1.04, 0.99)) {
+    drawSpriteQuad(ctx, 'melee', 3, -sz * 0.5, -sz * 0.5, sz, sz, 0.96);
+  }
+  ctx.restore();
+}
+
+/**
+ * Painted Orbital Saw Runic Buzzsaw Renderer (called directly from GameSimulation)
+ */
+export function drawOrbitalSawBlade(
+  ctx: CanvasRenderingContext2D,
+  screenX: number,
+  screenY: number,
+  simTime: number,
+  isOverdrive = false,
+): void {
+  const scale = vfxWorldToPx / 29;
+  const sz = (isOverdrive ? 58 : 48) * scale;
+  ctx.save();
+  ctx.translate(screenX, screenY - 10);
+
+  // High-RPM crimson-steel motion blur rim
+  ctx.save();
+  ctx.globalAlpha = 0.55;
+  ctx.strokeStyle = isOverdrive ? '#FDE68A' : '#F43F5E';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.arc(0, 0, sz * 0.46, simTime * 16, simTime * 16 + Math.PI * 1.15);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.rotate(simTime * 18);
+  drawSpriteQuad(ctx, 'melee', 3, -sz * 0.5, -sz * 0.5, sz, sz, 0.98);
+  if (isOverdrive) {
+    drawSpriteQuad(ctx, 'keystones', 1, -sz * 0.58, -sz * 0.58, sz * 1.16, sz * 1.16, 0.48);
+  }
+  ctx.restore();
+}
+
+/**
+ * 100% Custom Painted Attack VFX:
+ * - Sweeping Crimson Blade Cleaves + 360° Scrap Whirlwind / Kinetic Cleave / Crimson Overdrive
+ * - Painted Forked Chain Lightning Bolts + Arc Railgun Plasma Beams
+ * - Barbed Jade Chain-Whip Lashes + Venom Edge Overlays
+ * - Expanding Gravity Rift Vortices + Singularity Pull Spirals
+ * - Solar Ember Detonations + Sanguine Pyre Blood-Fire Vortexes
+ * - Impaling Obsidian-Ruby Feed Shards + Dark-Comic Crit Starbursts + Jagged-Edge Incursion Rifts
+ */
+export function drawVfxAnimated(
+  ctx: CanvasRenderingContext2D,
+  v: RenderableVfx,
+  toScreen: ToScreenFn,
+  simTime: number,
+): void {
+  const alpha = Math.max(0, Math.min(1, v.life / Math.max(0.01, v.maxLife)));
+  const prog = 1 - alpha;
+  const sp = toScreen(v.x, v.y);
+  const tags = v.vfxTags;
+
+  ctx.save();
+
+  if (v.kind === 'line' && v.x2 !== undefined && v.y2 !== undefined) {
+    // Painted Forked Chain-Lightning / Arc Railgun / Voltaic Tether Sprite
+    const sp2 = toScreen(v.x2, v.y2);
+    const dx = sp2.x - sp.x;
+    const dy = sp2.y - sp.y;
+    const distPx = Math.max(24, Math.hypot(dx, dy));
+    const ang = Math.atan2(dy, dx);
+    const isRail = Boolean(tags?.arcRail || tags?.mythicCapstone || (v.width ?? 0) >= 3.8);
+    const isCable = v.skillKey === 'CableLash';
+    const thick = (isRail ? 48 : isCable ? 34 : 38) * (vfxWorldToPx / 29);
+
+    ctx.save();
+    ctx.translate(sp.x, sp.y - 14);
+    ctx.rotate(ang);
+    if (isRail) {
+      drawSpriteQuad(ctx, 'keystones', 0, -10, -thick * 0.5, distPx + 22, thick, alpha * 0.98);
+      drawSpriteQuad(ctx, 'core', 2, -6, -thick * 0.44, distPx + 14, thick * 0.88, alpha * 0.8);
+    } else if (isCable) {
+      drawSpriteQuad(ctx, 'melee', 1, -8, -thick * 0.5, distPx + 16, thick, alpha * 0.94);
+    } else {
+      drawSpriteQuad(ctx, 'core', 2, -10, -thick * 0.5, distPx + 20, thick, alpha * 0.98);
+    }
+    // Crisp jagged high-voltage comic lightning core for GlitchArc chains
+    if (v.skillKey === 'GlitchArc') {
+      ctx.globalAlpha = alpha * 0.92;
+      ctx.strokeStyle = '#E0F2FE';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      const segs = 5;
+      for (let s = 1; s < segs; s += 1) {
+        const fx = (distPx * s) / segs;
+        const fy = Math.sin(simTime * 48 + s * 3.1 + v.x) * 9;
+        ctx.lineTo(fx, fy);
+      }
+      ctx.lineTo(distPx, 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Painted starburst shock impact at destination node
+    const sparkSz = (isRail ? 46 : 32) * (0.65 + alpha * 0.45);
+    drawSpriteQuad(ctx, 'boosts', 2, sp2.x - sparkSz * 0.5, sp2.y - 14 - sparkSz * 0.5, sparkSz, sparkSz, alpha * 0.86);
+  } else if (v.kind === 'whip') {
+    // CableLash: Sweeping painted barbed jade chain-whip arc (+ Whirlwind / Venom Edge / Kinetic Cleave)
+    const rad = (v.radius ?? 3.6) * vfxWorldToPx;
+    const baseAngle =
+      v.angle !== undefined
+        ? v.angle
+        : v.x2 !== undefined && v.y2 !== undefined
+          ? Math.atan2((v.y2 - v.y) * 0.82, v.x2 - v.x)
+          : 0;
+    const isWhirl = Boolean(tags?.whirlwind || (v.arc ?? 0) >= Math.PI * 1.85);
+    const momBoost = 1 + (tags?.momentumStacks ?? 0) * 0.06;
+
+    ctx.save();
+    ctx.translate(sp.x, sp.y - 12);
+    ctx.scale(1, 0.86);
+
+    if (isWhirl) {
+      ctx.rotate(prog * 5.2);
+      drawSpriteQuad(ctx, 'melee', 1, -rad * 1.18, -rad * 1.18, rad * 2.36, rad * 2.36, alpha * 0.98);
+      drawSpriteQuad(ctx, 'keystones', 3, -rad * 1.1, -rad * 1.1, rad * 2.2, rad * 2.2, alpha * 0.64);
+    } else {
+      const sweepRot = baseAngle + (prog - 0.52) * 0.95;
+      ctx.rotate(sweepRot);
+      drawSpriteQuad(
+        ctx,
+        'melee',
+        1,
+        -rad * 0.32 * momBoost,
+        -rad * 1.04 * momBoost,
+        rad * 1.56 * momBoost,
+        rad * 2.08 * momBoost,
+        alpha * 0.98,
+      );
+      if (tags?.venomEdge || tags?.corrosive) {
+        drawSpriteQuad(
+          ctx,
+          'novas',
+          3,
+          -rad * 0.15,
+          -rad * 0.82,
+          rad * 1.35,
+          rad * 1.64,
+          alpha * 0.52,
+        );
+      }
+      if (tags?.crimsonOverdrive || (tags?.kineticCleave && (tags?.momentumStacks ?? 0) > 0)) {
+        drawSpriteQuad(
+          ctx,
+          'melee',
+          0,
+          -rad * 0.2,
+          -rad * 0.9,
+          rad * 1.42,
+          rad * 1.8,
+          alpha * 0.45,
+        );
+      }
+    }
+    ctx.restore();
+
+    // Whip-crack painted impact starburst at outer tip
+    const tipAng = baseAngle + (prog - 0.45) * (v.arc ?? Math.PI) * 0.65;
+    const tipX = sp.x + Math.cos(tipAng) * rad * 0.94;
+    const tipY = sp.y - 12 + Math.sin(tipAng) * rad * 0.82;
+    const flareSz = 30 * (0.6 + alpha * 0.5);
+    drawSpriteQuad(ctx, 'boosts', 2, tipX - flareSz * 0.5, tipY - flareSz * 0.5, flareSz, flareSz, alpha * 0.78);
+  } else if (v.kind === 'cone' && v.radius && v.angle !== undefined && v.arc !== undefined) {
+    // PhysicalStab: Painted Crimson-Obsidian Crescent Blade Slash (+ 360° Scrap Whirlwind / Kinetic / Venom / Overdrive)
+    const rad = v.radius * vfxWorldToPx;
+    const isWhirl = Boolean(tags?.whirlwind || v.arc >= Math.PI * 1.85);
+    const isWide = Boolean(tags?.wideArc || v.arc >= Math.PI * 0.75);
+    const momScale = 1 + (tags?.momentumStacks ?? 0) * 0.06;
+
+    ctx.save();
+    ctx.translate(sp.x, sp.y - 12);
+    ctx.scale(1, 0.86);
+
+    if (isWhirl) {
+      // 360-degree blazing crimson-gold Whirlwind Blade Storm keystone/mythic sprite!
+      ctx.rotate(prog * 6.0);
+      drawSpriteQuad(
+        ctx,
+        'keystones',
+        1,
+        -rad * 1.24 * momScale,
+        -rad * 1.24 * momScale,
+        rad * 2.48 * momScale,
+        rad * 2.48 * momScale,
+        alpha * 0.98,
+      );
+      if (tags?.venomEdge) {
+        ctx.rotate(-prog * 8.0);
+        drawSpriteQuad(ctx, 'novas', 3, -rad * 1.08, -rad * 1.08, rad * 2.16, rad * 2.16, alpha * 0.52);
+      }
+    } else {
+      const headFrac = Math.min(1, prog * 2.0);
+      ctx.rotate(v.angle + (headFrac - 0.52) * v.arc * 0.52);
+      const slashW = rad * (isWide ? 1.62 : 1.38) * momScale;
+      const slashH = rad * (isWide ? 2.12 : 1.78) * momScale;
+      drawSpriteQuad(ctx, 'melee', 0, -slashW * 0.22, -slashH * 0.5, slashW, slashH, alpha * 0.98);
+
+      // Kinetic Cleave / Crimson Overdrive fiery double-sweep
+      if (tags?.crimsonOverdrive || (tags?.kineticCleave && (tags?.momentumStacks ?? 0) >= 2)) {
+        drawSpriteQuad(
+          ctx,
+          'keystones',
+          1,
+          -rad * 0.92 * momScale,
+          -rad * 0.92 * momScale,
+          rad * 1.84 * momScale,
+          rad * 1.84 * momScale,
+          alpha * 0.55,
+        );
+      }
+      // Venom Edge emerald blight coating on melee slash
+      if (tags?.venomEdge || tags?.corrosive) {
+        drawSpriteQuad(ctx, 'novas', 3, -slashW * 0.14, -slashH * 0.42, slashW * 0.92, slashH * 0.84, alpha * 0.48);
+      }
+
+      // Unified Gothic Ink-Gold Crescent Rim Accent on every melee cleave
+      ctx.save();
+      ctx.globalAlpha = alpha * 0.72;
+      ctx.strokeStyle = tags?.crimsonOverdrive ? '#FDE68A' : '#FB7185';
+      ctx.lineWidth = isWide ? 2.4 : 1.8;
+      ctx.beginPath();
+      ctx.arc(0, 0, rad * 0.94 * momScale, -v.arc * 0.44, v.arc * 0.44);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  } else if (v.kind === 'vortex' && v.radius) {
+    // RiftPulse: Painted Gravity-Indigo Void Shockwave Ring (+ Singularity Pull Vortex!)
+    const isSingularity = Boolean(tags?.singularity);
+    const scaleAnim = isSingularity ? 1.18 - prog * 0.52 : 0.62 + prog * 0.58;
+    const rr = v.radius * vfxWorldToPx * scaleAnim;
+
+    ctx.save();
+    ctx.translate(sp.x, sp.y - 6);
+    ctx.scale(1, 0.82);
+    ctx.rotate((isSingularity ? -prog : prog) * 3.4);
+    drawSpriteQuad(
+      ctx,
+      isSingularity ? 'keystones' : 'novas',
+      isSingularity ? 3 : 2,
+      -rr * 1.16,
+      -rr * 1.16,
+      rr * 2.32,
+      rr * 2.32,
+      alpha * 0.98,
+    );
+    if (isSingularity || tags?.mythicCapstone || tags?.orbitalResonance) {
+      ctx.rotate(prog * 5.2);
+      drawSpriteQuad(ctx, 'novas', 2, -rr * 1.05, -rr * 1.05, rr * 2.1, rr * 2.1, alpha * 0.64);
+    }
+    if (tags?.spellblade) {
+      drawSpriteQuad(ctx, 'boosts', 1, -rr * 0.95, -rr * 0.95, rr * 1.9, rr * 1.9, alpha * 0.55);
+    }
+    // Rotating gothic runic astrolabe ring accent
+    ctx.globalAlpha = alpha * 0.55;
+    ctx.strokeStyle = isSingularity ? '#FDE68A' : '#C084FC';
+    ctx.lineWidth = 1.6;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.arc(0, 0, rr * 0.88, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  } else if (v.kind === 'ring' && v.radius) {
+    // Expanding Painted Novas: EmberHex Detonation, Sanguine Pyre, Overclock Surge, Blight Nova, Echo Nova
+    const rr = v.radius * vfxWorldToPx * (0.52 + prog * 0.68);
+    ctx.save();
+    ctx.translate(sp.x, sp.y - 6);
+    ctx.scale(1, 0.82);
+
+    if (v.skillKey === 'EmberHex' || tags?.sanguinePyre || tags?.molten) {
+      ctx.rotate(prog * 1.5);
+      drawSpriteQuad(ctx, 'novas', 1, -rr * 1.24, -rr * 1.24, rr * 2.48, rr * 2.48, alpha * 0.98);
+      if (tags?.sanguinePyre || tags?.mythicCapstone) {
+        ctx.rotate(-prog * 3.8);
+        drawSpriteQuad(ctx, 'keystones', 2, -rr * 1.18, -rr * 1.18, rr * 2.36, rr * 2.36, alpha * 0.82);
+      }
+    } else if (v.skillKey === 'OverclockSurge' || tags?.spellblade) {
+      ctx.rotate(prog * 2.2);
+      drawSpriteQuad(ctx, 'boosts', 1, -rr * 1.18, -rr * 1.18, rr * 2.36, rr * 2.36, alpha * 0.96);
+    } else if (v.skillKey === 'BlightOrb' || tags?.corrosive || tags?.venomEdge) {
+      ctx.rotate(prog * 1.8);
+      drawSpriteQuad(ctx, 'novas', 3, -rr * 1.18, -rr * 1.18, rr * 2.36, rr * 2.36, alpha * 0.95);
+    } else {
+      ctx.rotate(prog * 2.0);
+      drawSpriteQuad(ctx, 'novas', 2, -rr * 1.14, -rr * 1.14, rr * 2.28, rr * 2.28, alpha * 0.92);
+    }
+
+    // Crisp gothic arcane crest ring with 4 cardinal diamond glyphs
+    ctx.globalAlpha = alpha * 0.52;
+    ctx.strokeStyle = v.color || '#C084FC';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, 0, rr * 0.94, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  } else if (v.kind === 'spike') {
+    // FeedShard: Sky-piercing crimson telegraph beam + Descending Painted Obsidian Execution Monolith + Impact Flare
+    const dropOffset = (1 - Math.min(1, prog * 3.8)) * 124;
+    const scale = vfxWorldToPx / 29;
+    const lanceL = 128 * scale;
+    const lanceW = 66 * scale;
+
+    // Dramatic vertical execution pillar flash from the sky
+    if (prog < 0.52) {
+      const beamAlpha = (1 - prog / 0.52) * 0.62;
+      const beamW = (22 + (1 - prog) * 14) * scale;
+      const beamGrad = ctx.createLinearGradient(sp.x - beamW * 0.5, sp.y, sp.x + beamW * 0.5, sp.y);
+      beamGrad.addColorStop(0, 'rgba(244, 63, 94, 0)');
+      beamGrad.addColorStop(0.35, `rgba(244, 63, 94, ${beamAlpha})`);
+      beamGrad.addColorStop(0.5, `rgba(254, 226, 226, ${beamAlpha * 1.15})`);
+      beamGrad.addColorStop(0.65, `rgba(244, 63, 94, ${beamAlpha})`);
+      beamGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+      ctx.fillStyle = beamGrad;
+      ctx.fillRect(sp.x - beamW * 0.5, sp.y - 240 * scale, beamW, 244 * scale);
+    }
+
+    ctx.save();
+    ctx.translate(sp.x, sp.y - 16 - dropOffset);
+    ctx.rotate(Math.PI * 0.5);
+    drawSpriteQuad(ctx, 'boosts', 0, -lanceL * 0.72, -lanceW * 0.5, lanceL, lanceW, alpha * 0.99);
+    ctx.restore();
+
+    if (prog > 0.18) {
+      const flare = 86 * scale * (0.65 + prog * 0.62);
+      drawSpriteQuad(ctx, 'boosts', 2, sp.x - flare * 0.5, sp.y - 10 - flare * 0.5, flare, flare, alpha * 0.94);
+      drawSpriteQuad(ctx, 'novas', 1, sp.x - flare * 0.6, sp.y - 10 - flare * 0.5, flare * 1.2, flare, alpha * 0.62);
+    }
+  } else if (v.kind === 'burst') {
+    // Painted High-Contrast Dark-Gothic Critical / Impact Starburst Flare + 4-Point Obsidian-Gold Cross
+    const sz = (32 + prog * 30) * (vfxWorldToPx / 29);
+    ctx.save();
+    ctx.translate(sp.x, sp.y - 12);
+    ctx.rotate((v.angle ?? 0) + prog * 0.6);
+    drawSpriteQuad(ctx, 'boosts', 2, -sz * 0.5, -sz * 0.5, sz, sz, alpha * 0.96);
+    ctx.globalAlpha = alpha * 0.78;
+    ctx.fillStyle = '#FEF08A';
+    const arm = sz * 0.44;
+    const thin = sz * 0.065;
+    ctx.beginPath();
+    ctx.moveTo(0, -arm);
+    ctx.lineTo(thin, -thin);
+    ctx.lineTo(arm, 0);
+    ctx.lineTo(thin, thin);
+    ctx.lineTo(0, arm);
+    ctx.lineTo(-thin, thin);
+    ctx.lineTo(-arm, 0);
+    ctx.lineTo(-thin, -thin);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  } else if (v.kind === 'edgeRift') {
+    // Jagged-Edge Pack Incursion Rift: crackling crimson-violet dimensional tear pulsing at the map edge!
+    const pulse = 0.85 + Math.sin(simTime * 11) * 0.14;
+    const fadeIn = Math.min(1, prog * 4.5);
+    const fadeOut = Math.min(1, alpha * 2.4);
+    const rad = (v.radius ?? 2.3) * vfxWorldToPx * pulse;
+    ctx.save();
+    ctx.translate(sp.x, sp.y - 12);
+    ctx.rotate(simTime * 1.3);
+    drawSpriteQuad(ctx, 'boosts', 3, -rad * 1.1, -rad * 1.1, rad * 2.2, rad * 2.2, fadeIn * fadeOut * 0.98);
+    ctx.rotate(-simTime * 2.4);
+    drawSpriteQuad(ctx, 'novas', 2, -rad * 0.82, -rad * 0.82, rad * 1.64, rad * 1.64, fadeIn * fadeOut * 0.52);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}

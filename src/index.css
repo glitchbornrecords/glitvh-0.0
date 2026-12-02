@@ -1,0 +1,782 @@
+@import "tailwindcss";
+
+:root {
+  --background: #07060c;
+  --obsidian-deep: #0b0914;
+  --obsidian-surface: #12101e;
+  --obsidian-elevated: #191629;
+  --rim-subtle: rgba(168, 148, 214, 0.16);
+  --rim-bright: rgba(192, 132, 252, 0.42);
+  --bronze-trim: rgba(196, 154, 108, 0.28);
+  --text-primary: #f2e9fa;
+  --text-muted: #b2a1cc;
+  --text-parchment: #e8dcc8;
+  --accent-violet: #a855f7;
+  --accent-amethyst: #c084fc;
+  --accent-acid: #4ade80;
+  --accent-crimson: #e11d48;
+  --accent-sapphire: #38bdf8;
+  --accent-gold: #e5b869;
+  --accent-mythic: #ff4d94;
+  --parchment-ink: #241911;
+  --parchment-muted: #5c4632;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    height: 100dvh;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: #040308;
+    color: var(--text-primary);
+    font-family: 'Cinzel', Georgia, serif;
+    letter-spacing: 0.02em;
+    line-height: 1.45;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    overscroll-behavior: none;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font-family: 'Cinzel', Georgia, serif;
+    letter-spacing: 0.02em;
+  }
+}
+
+/* Portrait-first Android viewport; centered vertical theatre on desktop with deep obsidian backdrop */
+.portrait-stage-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 50% 18%, rgba(88, 28, 135, 0.14), transparent 58%),
+    radial-gradient(ellipse at 50% 92%, rgba(30, 27, 56, 0.22), transparent 56%),
+    #040308;
+}
+
+.portrait-theatre-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  height: 100dvh;
+  max-width: 100%;
+  overflow: hidden;
+  background-color: #07060c;
+  transform: translateZ(0);
+}
+
+@media (min-width: 560px) {
+  .portrait-theatre-frame {
+    width: min(450px, calc(100dvh * 0.5625));
+    max-width: 460px;
+    height: 100dvh;
+    box-shadow:
+      0 0 90px rgba(0, 0, 0, 0.94),
+      0 0 42px rgba(139, 92, 246, 0.12);
+  }
+}
+
+/* Chiseled dark-fantasy serif for headers, descriptions, and cards */
+.font-display {
+  font-family: 'Cinzel', Georgia, serif;
+  letter-spacing: 0.025em;
+  text-shadow: 0 2px 10px rgba(4, 3, 10, 0.85);
+}
+
+/* Bespoke GlitchBorn arcane emblem face — blended luminescence without hard borders */
+.font-glitch {
+  font-family: 'Cinzel Decorative', 'Cinzel', Georgia, serif;
+  letter-spacing: 0.045em;
+  text-shadow:
+    0 0 18px rgba(168, 85, 247, 0.36),
+    0 2px 12px rgba(4, 3, 10, 0.92),
+    0 4px 22px rgba(4, 3, 10, 0.72);
+}
+
+/* Unified carved-gothic tabular telemetry numerals */
+.font-mono-num {
+  font-family: 'Cinzel', Georgia, serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.03em;
+}
+
+/* Stylized carved-parchment & amethyst text helpers (zero plain neutral gray) */
+.text-gothic-body {
+  color: #e6d8f2;
+  font-family: 'Cinzel', Georgia, serif;
+  letter-spacing: 0.02em;
+  text-shadow: 0 1px 6px rgba(4, 3, 10, 0.78);
+}
+
+.text-gothic-muted {
+  color: #b4a2ce;
+  font-family: 'Cinzel', Georgia, serif;
+  letter-spacing: 0.02em;
+}
+
+.text-gothic-gold {
+  color: #f3c877;
+  font-family: 'Cinzel', Georgia, serif;
+  text-shadow: 0 1px 10px rgba(245, 158, 11, 0.32);
+}
+
+/* Gothic Risk Shrine floating omen card */
+.gothic-shrine-omen {
+  clip-path: polygon(12px 0%, calc(100% - 12px) 0%, 100% 12px, 100% calc(100% - 12px), calc(100% - 12px) 100%, 12px 100%, 0% calc(100% - 12px), 0% 12px);
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(225, 29, 72, 0.24), transparent 68%),
+    linear-gradient(180deg, rgba(28, 14, 28, 0.95) 0%, rgba(12, 8, 18, 0.97) 100%);
+  border: 1px solid rgba(251, 113, 133, 0.42);
+  box-shadow:
+    0 0 28px rgba(190, 18, 60, 0.32),
+    inset 0 1px 0 rgba(253, 164, 175, 0.2);
+}
+
+/* Moonlit spectral silver-amethyst title gradient */
+.text-spectral {
+  background: linear-gradient(180deg, #faf5ff 0%, #e4c7ff 56%, #b57cf8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 2px 10px rgba(8, 5, 18, 0.88));
+}
+
+/* Safe-area padding helpers for Android notches & gesture bars */
+.pt-safe {
+  padding-top: max(0.5rem, env(safe-area-inset-top));
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}
+
+/*
+ * MODERN MOONLIT DARK-FANTASY OBSIDIAN UI SYSTEM
+ * Unified with the painted Clifftop Sanctuary aesthetic:
+ * - Smooth deep indigo-obsidian gradients (zero 90s diagonal scanlines or triple browser borders)
+ * - Fine luminous hairline rims & soft grounded elevation shadows
+ * - Zero GPU-heavy backdrop-blur over live game canvases
+ */
+.stone-panel {
+  position: relative;
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse at 50% -10%, rgba(168, 85, 247, 0.13), transparent 60%),
+    radial-gradient(ellipse at 50% 110%, rgba(196, 154, 108, 0.08), transparent 55%),
+    linear-gradient(180deg, rgba(24, 20, 38, 0.96) 0%, rgba(13, 10, 22, 0.98) 55%, rgba(8, 7, 15, 0.99) 100%);
+  border: 1px solid rgba(196, 154, 108, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 224, 0.09),
+    inset 0 -1px 0 rgba(192, 132, 252, 0.08),
+    0 24px 56px rgba(0, 0, 0, 0.88);
+}
+
+.stone-card {
+  position: relative;
+  border-radius: 15px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(148, 128, 196, 0.08), transparent 70%),
+    linear-gradient(180deg, rgba(23, 19, 36, 0.90) 0%, rgba(12, 10, 21, 0.95) 100%);
+  border: 1px solid rgba(196, 154, 108, 0.15);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 224, 0.06),
+    0 10px 26px rgba(0, 0, 0, 0.54);
+}
+
+.verdict-plaque {
+  position: relative;
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(225, 29, 72, 0.14), transparent 65%),
+    radial-gradient(ellipse at 50% 100%, rgba(196, 154, 108, 0.09), transparent 60%),
+    linear-gradient(180deg, rgba(25, 16, 32, 0.94) 0%, rgba(11, 8, 19, 0.98) 100%);
+  border: 1px solid rgba(196, 154, 108, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 243, 199, 0.12),
+    inset 0 -10px 24px rgba(5, 3, 10, 0.65),
+    0 14px 32px rgba(0, 0, 0, 0.62);
+}
+
+/* Tactile Dark Leather & Obsidian Satchel Board (Soft Blended Edges) */
+.satchel-frame {
+  position: relative;
+  border-radius: 24px;
+  background:
+    radial-gradient(ellipse at 50% 10%, rgba(168, 85, 247, 0.09), transparent 58%),
+    radial-gradient(ellipse at 50% 100%, rgba(180, 128, 76, 0.09), transparent 55%),
+    linear-gradient(180deg, #1c1725 0%, #13101b 52%, #0d0a13 100%);
+  border: 1px solid rgba(255, 255, 255, 0.05);
+  box-shadow:
+    inset 0 2px 14px rgba(0, 0, 0, 0.72),
+    inset 0 0 0 6px rgba(10, 8, 16, 0.48),
+    0 18px 40px rgba(0, 0, 0, 0.82);
+}
+
+.satchel-frame::before {
+  content: '';
+  position: absolute;
+  inset: 8px;
+  border-radius: 17px;
+  border: 1px dashed rgba(255, 255, 255, 0.06);
+  pointer-events: none;
+}
+
+/* Softly Rounded Recessed Satchel Slot Well */
+.satchel-slot {
+  border-radius: 12px;
+  background:
+    radial-gradient(circle at 50% 35%, rgba(28, 24, 42, 0.86) 0%, rgba(11, 9, 18, 0.96) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  box-shadow:
+    inset 0 3px 8px rgba(0, 0, 0, 0.78),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.03);
+  transition:
+    background 140ms ease,
+    box-shadow 140ms ease;
+}
+
+/* Frameless Floating Medallion for Skills & Relics */
+.relic-medallion {
+  position: relative;
+  border-radius: 9999px;
+  background: radial-gradient(circle at 50% 45%, rgba(36, 28, 56, 0.88) 0%, rgba(12, 10, 20, 0.92) 72%, rgba(8, 7, 15, 0.4) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 6px 16px rgba(0, 0, 0, 0.55);
+}
+
+/* Sleek Dark-Fantasy Tarot Draft Card (Borderless Ambient Glow) */
+.tarot-card {
+  position: relative;
+  border-radius: 18px;
+  background:
+    radial-gradient(ellipse at 50% 10%, rgba(168, 85, 247, 0.13), transparent 64%),
+    linear-gradient(180deg, rgba(25, 21, 40, 0.95) 0%, rgba(14, 12, 24, 0.97) 68%, rgba(9, 8, 16, 0.98) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.045);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 14px 32px rgba(0, 0, 0, 0.72);
+  transition:
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    background 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.tarot-card:hover {
+  transform: translateY(-4px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 28px rgba(168, 85, 247, 0.24),
+    0 18px 36px rgba(0, 0, 0, 0.82);
+}
+
+/* Sculpted Gothic Chamfered Interactive Button */
+.stone-button {
+  border-radius: 14px 14px 10px 10px;
+  clip-path: polygon(
+    6px 0%,
+    calc(100% - 6px) 0%,
+    100% 6px,
+    100% calc(100% - 6px),
+    calc(100% - 6px) 100%,
+    6px 100%,
+    0% calc(100% - 6px),
+    0% 6px
+  );
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(196, 154, 108, 0.12), transparent 62%),
+    linear-gradient(180deg, rgba(35, 29, 52, 0.94) 0%, rgba(19, 16, 30, 0.97) 100%);
+  border: 1px solid rgba(196, 154, 108, 0.22);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 240, 220, 0.09),
+    0 4px 14px rgba(0, 0, 0, 0.52);
+  transition:
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    background 120ms ease,
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.stone-button:hover:not(:disabled) {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(192, 132, 252, 0.2), transparent 65%),
+    linear-gradient(180deg, rgba(48, 39, 72, 0.96) 0%, rgba(27, 22, 44, 0.98) 100%);
+  border-color: rgba(192, 132, 252, 0.42);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 255, 0.14),
+    0 0 18px rgba(168, 85, 247, 0.22),
+    0 6px 16px rgba(0, 0, 0, 0.58);
+}
+
+.stone-button:active:not(:disabled) {
+  transform: translateY(1px) scale(0.98);
+}
+
+/* Spectral Amethyst Gothic Chamfer Primary Button */
+.stone-button-primary {
+  border-radius: 14px;
+  clip-path: polygon(
+    7px 0%,
+    calc(100% - 7px) 0%,
+    100% 7px,
+    100% calc(100% - 7px),
+    calc(100% - 7px) 100%,
+    7px 100%,
+    0% calc(100% - 7px),
+    0% 7px
+  );
+  background: linear-gradient(180deg, #9333ea 0%, #6d28d9 54%, #4c1d95 100%);
+  border: 1px solid rgba(216, 180, 254, 0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(250, 245, 255, 0.3),
+    0 0 24px rgba(168, 85, 247, 0.36),
+    0 8px 20px rgba(0, 0, 0, 0.65);
+  transition:
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.stone-button-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 1px 0 rgba(250, 245, 255, 0.38),
+    0 0 30px rgba(192, 132, 252, 0.46),
+    0 10px 24px rgba(0, 0, 0, 0.72);
+}
+
+.stone-button-primary:active:not(:disabled) {
+  transform: translateY(1px) scale(0.98);
+}
+
+/* Emerald Signal Gothic Launch Button */
+.stone-button-acid {
+  border-radius: 15px;
+  clip-path: polygon(
+    9px 0%,
+    calc(100% - 9px) 0%,
+    100% 50%,
+    calc(100% - 9px) 100%,
+    9px 100%,
+    0% 50%
+  );
+  background: linear-gradient(180deg, #16a34a 0%, #15803d 56%, #14532d 100%);
+  border: 1px solid rgba(134, 239, 172, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(220, 252, 231, 0.3),
+    0 0 22px rgba(74, 222, 128, 0.32),
+    0 8px 18px rgba(0, 0, 0, 0.65);
+  transition:
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 120ms ease;
+}
+
+.stone-button-acid:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+
+.stone-button-acid:active:not(:disabled) {
+  transform: translateY(1px) scale(0.98);
+}
+
+/* Crimson Salvage & Danger Action Button */
+.stone-button-crimson {
+  border-radius: 13px;
+  background: linear-gradient(180deg, #dc2626 0%, #991b1b 56%, #5c0b0b 100%);
+  border: none;
+  box-shadow:
+    inset 0 1px 0 rgba(254, 226, 226, 0.26),
+    0 0 18px rgba(225, 29, 72, 0.3),
+    0 8px 18px rgba(0, 0, 0, 0.62);
+  transition:
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.stone-button-crimson:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 226, 226, 0.36),
+    0 0 24px rgba(244, 63, 94, 0.42),
+    0 10px 22px rgba(0, 0, 0, 0.68);
+}
+
+.stone-button-crimson:active:not(:disabled) {
+  transform: translateY(1px) scale(0.98);
+}
+
+/* Soft Modern Recessed Row / Cell (Zero Hard Outlines) */
+.iron-grid-cell {
+  border-radius: 13px;
+  background: linear-gradient(180deg, rgba(18, 16, 28, 0.88) 0%, rgba(12, 10, 20, 0.94) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.04);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.5);
+  transition: background 140ms ease, box-shadow 140ms ease;
+}
+
+/* Ornate gothic octagonal portrait crest */
+.hud-octagon {
+  clip-path: polygon(
+    20% 0%,
+    80% 0%,
+    100% 20%,
+    100% 80%,
+    80% 100%,
+    20% 100%,
+    0% 80%,
+    0% 20%
+  );
+}
+
+/* Sleek beveled HUD status blade */
+.hud-bar-clip {
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 50%, calc(100% - 10px) 100%, 0 100%);
+}
+
+/* Subtle hairline divider */
+.circuit-trim {
+  height: 1px;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.08) 25%, rgba(255, 255, 255, 0.14) 50%, rgba(255, 255, 255, 0.08) 75%, transparent 100%);
+}
+
+/* Weathered parchment text legibility for Open Bestiary Grimoire & Level-Up Scroll */
+.parchment-ink {
+  color: #241911;
+  text-shadow: 0 1px 0 rgba(255, 245, 225, 0.45);
+}
+
+.parchment-muted {
+  color: #543d2a;
+}
+
+/* Level-Up Banner */
+.parchment-banner {
+  border-radius: 16px;
+  background:
+    radial-gradient(ellipse at 50% 35%, rgba(255, 246, 224, 0.96), rgba(214, 185, 138, 0.96) 72%, rgba(162, 128, 86, 0.98) 100%);
+  border: none;
+  box-shadow:
+    inset 0 0 18px rgba(72, 46, 20, 0.34),
+    0 12px 28px rgba(0, 0, 0, 0.72);
+}
+
+/* Crimson Threat Shield */
+.crimson-threat-shield {
+  clip-path: polygon(0 0, 100% 0, 100% 72%, 50% 100%, 0 72%);
+  background: linear-gradient(180deg, #dc2626 0%, #991b1b 65%, #5c0b0b 100%);
+  box-shadow: inset 0 1px 0 rgba(254, 202, 202, 0.35);
+}
+
+/* Sleek modern quick-switch panel tab (soft tonal fill, zero colored outlines) */
+.gothic-ribbon-tab {
+  border-radius: 10px;
+  border: none;
+  background: transparent;
+  transition: color 130ms ease, background 130ms ease, box-shadow 130ms ease;
+}
+
+.gothic-ribbon-tab:hover {
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.gothic-ribbon-tab-active {
+  border-radius: 10px;
+  border: none;
+  background: linear-gradient(180deg, rgba(124, 58, 237, 0.3) 0%, rgba(76, 29, 149, 0.24) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    0 0 18px rgba(168, 85, 247, 0.2);
+}
+
+/* ==========================================================================
+ * BESPOKE DIEGETIC OBJECT MENU SILHOUETTES (Soft Blended Edges, Zero Hard Lines)
+ * ========================================================================== */
+
+.diegetic-shell {
+  position: relative;
+  background:
+    radial-gradient(ellipse at 50% -12%, rgba(168, 85, 247, 0.1), transparent 58%),
+    linear-gradient(180deg, rgba(20, 17, 32, 0.98) 0%, rgba(11, 9, 19, 0.99) 60%, rgba(7, 6, 13, 1) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.045);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 26px 64px rgba(0, 0, 0, 0.94);
+}
+
+/* Leather Satchel */
+.diegetic-satchel {
+  border-radius: 26px 26px 20px 20px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(217, 158, 92, 0.09), transparent 52%),
+    linear-gradient(180deg, #1d1624 0%, #13101b 56%, #0c0913 100%);
+  border: 1px solid rgba(255, 255, 255, 0.045);
+  box-shadow:
+    inset 0 0 0 4px rgba(10, 8, 16, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 26px 60px rgba(0, 0, 0, 0.92);
+}
+
+/* Celestial Star-Map Astrolabe Dome */
+.diegetic-starmap {
+  border-radius: 28px 28px 20px 20px;
+  background:
+    radial-gradient(ellipse at 50% 10%, rgba(139, 92, 246, 0.1), transparent 60%),
+    linear-gradient(180deg, #100d1e 0%, #090713 60%, #05040b 100%);
+  border: 1px solid rgba(255, 255, 255, 0.045);
+  box-shadow:
+    inset 0 0 32px rgba(139, 92, 246, 0.08),
+    0 26px 62px rgba(0, 0, 0, 0.94);
+}
+
+/* Forge Obsidian Anvil */
+.diegetic-anvil {
+  border-radius: 18px 18px 24px 24px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(245, 158, 11, 0.1), transparent 55%),
+    linear-gradient(180deg, #1b141c 0%, #120e16 58%, #0a070f 100%);
+  border: 1px solid rgba(255, 255, 255, 0.045);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 26px 60px rgba(0, 0, 0, 0.92);
+}
+
+/* Heraldic Crest: Character & Effects */
+.diegetic-crest {
+  border-radius: 24px 24px 28px 28px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(192, 132, 252, 0.1), transparent 54%),
+    linear-gradient(180deg, #171327 0%, #100c1c 60%, #080612 100%);
+  border: 1px solid rgba(255, 255, 255, 0.045);
+}
+
+/* Bestiary Grimoire */
+.diegetic-grimoire {
+  border-radius: 22px 26px 26px 22px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(217, 169, 108, 0.09), transparent 52%),
+    linear-gradient(180deg, #1b1521 0%, #120e18 60%, #0a070f 100%);
+  border: 1px solid rgba(255, 255, 255, 0.045);
+}
+
+/* Scroll & Bounties */
+.diegetic-scroll {
+  border-radius: 24px 24px 20px 20px;
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(245, 158, 11, 0.08), transparent 54%),
+    linear-gradient(180deg, #1a1522 0%, #110d19 60%, #090710 100%);
+  border: 1px solid rgba(255, 255, 255, 0.045);
+}
+
+/* Portal Archway */
+.diegetic-portal {
+  border-radius: 30px 30px 20px 20px;
+  background:
+    radial-gradient(ellipse at 50% 6%, rgba(168, 85, 247, 0.12), transparent 58%),
+    linear-gradient(180deg, #171028 0%, #0e0a1b 60%, #070510 100%);
+  border: 1px solid rgba(255, 255, 255, 0.045);
+  box-shadow:
+    inset 0 0 32px rgba(168, 85, 247, 0.1),
+    0 26px 62px rgba(0, 0, 0, 0.94);
+}
+
+@media (max-width: 639px) {
+  .diegetic-shell,
+  .diegetic-satchel,
+  .diegetic-starmap,
+  .diegetic-anvil,
+  .diegetic-crest,
+  .diegetic-grimoire,
+  .diegetic-scroll,
+  .diegetic-portal {
+    border-radius: 18px 18px 0 0;
+    border-bottom: none;
+  }
+}
+
+/* Soft Golden-Violet Merge Ambient Glow Animation (No Hard Ring Outline) */
+@keyframes mergePulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 14px rgba(245, 158, 11, 0.34),
+      inset 0 0 12px rgba(192, 132, 252, 0.24);
+  }
+  50% {
+    box-shadow:
+      0 0 24px rgba(245, 158, 11, 0.62),
+      inset 0 0 18px rgba(245, 158, 11, 0.34);
+  }
+}
+
+.merge-pulse-ring {
+  animation: mergePulse 1.35s ease-in-out infinite;
+}
+
+.merge-banner-glow {
+  background: linear-gradient(90deg, rgba(120, 53, 15, 0.88) 0%, rgba(91, 33, 182, 0.86) 55%, rgba(120, 53, 15, 0.88) 100%);
+  border: none;
+  box-shadow:
+    inset 0 1px 0 rgba(254, 243, 199, 0.22),
+    0 0 22px rgba(245, 158, 11, 0.24);
+}
+
+/* ==========================================================================
+ * SCULPTED GOTHIC EMBLEM DOCK CRESTS, RUNED MEDALLIONS & ASTROLABE MINIMAP
+ * Eliminates generic square boxes on primary controls & HUD elements
+ * ========================================================================== */
+
+.gothic-dock-crest {
+  position: relative;
+  border-radius: 18px 18px 11px 11px;
+  clip-path: polygon(
+    14% 0%,
+    86% 0%,
+    100% 16%,
+    100% 88%,
+    88% 100%,
+    12% 100%,
+    0% 88%,
+    0% 16%
+  );
+  background:
+    radial-gradient(ellipse at 50% 14%, rgba(196, 154, 108, 0.16), transparent 62%),
+    linear-gradient(180deg, rgba(30, 24, 46, 0.95) 0%, rgba(14, 11, 24, 0.98) 100%);
+  border: 1px solid rgba(196, 154, 108, 0.24);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 244, 224, 0.12),
+    inset 0 -6px 12px rgba(4, 3, 9, 0.72),
+    0 6px 16px rgba(0, 0, 0, 0.62);
+  transition:
+    transform 130ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    background 140ms ease;
+}
+
+.gothic-dock-crest:hover {
+  transform: translateY(-2px);
+  border-color: rgba(192, 132, 252, 0.48);
+  box-shadow:
+    inset 0 1px 0 rgba(250, 245, 255, 0.18),
+    0 0 18px rgba(168, 85, 247, 0.28),
+    0 8px 18px rgba(0, 0, 0, 0.7);
+}
+
+.gothic-dock-crest:active {
+  transform: translateY(1px) scale(0.97);
+}
+
+.gothic-dock-crest-active {
+  background:
+    radial-gradient(ellipse at 50% 12%, rgba(192, 132, 252, 0.34), transparent 64%),
+    linear-gradient(180deg, rgba(88, 28, 135, 0.92) 0%, rgba(36, 16, 68, 0.98) 100%);
+  border-color: rgba(216, 180, 254, 0.62);
+  box-shadow:
+    inset 0 1px 0 rgba(250, 245, 255, 0.24),
+    0 0 22px rgba(168, 85, 247, 0.42),
+    0 8px 20px rgba(0, 0, 0, 0.72);
+}
+
+/* Circular / Octagonal Runic Medallion Button (Camp top-right & In-Run HUD) */
+.gothic-medallion-btn {
+  position: relative;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 38% 28%, rgba(56, 44, 84, 0.94) 0%, rgba(18, 14, 30, 0.98) 72%, rgba(9, 7, 16, 1) 100%);
+  border: 1.5px solid rgba(196, 154, 108, 0.32);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 245, 228, 0.14),
+    inset 0 0 12px rgba(7, 5, 14, 0.85),
+    0 6px 16px rgba(0, 0, 0, 0.65);
+  transition:
+    transform 120ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+
+.gothic-medallion-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: rgba(192, 132, 252, 0.56);
+  box-shadow:
+    inset 0 1px 0 rgba(250, 245, 255, 0.2),
+    0 0 18px rgba(168, 85, 247, 0.32),
+    0 8px 18px rgba(0, 0, 0, 0.72);
+}
+
+.gothic-medallion-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+/* Circular Gothic Astrolabe Minimap Bezel */
+.gothic-minimap-bezel {
+  position: relative;
+  border-radius: 9999px;
+  background:
+    radial-gradient(circle at 35% 28%, rgba(62, 46, 36, 0.92) 0%, rgba(16, 13, 25, 0.98) 78%);
+  border: 2px solid rgba(196, 154, 108, 0.42);
+  box-shadow:
+    inset 0 0 14px rgba(0, 0, 0, 0.9),
+    0 0 22px rgba(139, 92, 246, 0.22),
+    0 8px 22px rgba(0, 0, 0, 0.78);
+}
+
+/* Gothic Risk Contract Seal Card */
+.gothic-contract-seal {
+  position: relative;
+  clip-path: polygon(
+    8px 0%,
+    calc(100% - 8px) 0%,
+    100% 8px,
+    100% calc(100% - 8px),
+    calc(100% - 8px) 100%,
+    8px 100%,
+    0% calc(100% - 8px),
+    0% 8px
+  );
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(225, 29, 72, 0.08), transparent 64%),
+    linear-gradient(180deg, rgba(24, 18, 36, 0.94) 0%, rgba(13, 10, 22, 0.98) 100%);
+  border: 1px solid rgba(196, 154, 108, 0.18);
+  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+}
+
+.gothic-contract-seal-active {
+  background:
+    radial-gradient(ellipse at 50% 0%, rgba(225, 29, 72, 0.24), transparent 66%),
+    linear-gradient(180deg, rgba(56, 16, 34, 0.95) 0%, rgba(22, 10, 20, 0.98) 100%);
+  border-color: rgba(244, 63, 94, 0.56);
+  box-shadow:
+    inset 0 1px 0 rgba(254, 205, 211, 0.18),
+    0 0 18px rgba(225, 29, 72, 0.28);
+}
+
+/* Custom sleek scrollbar (internal lists only) */
+::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(8, 7, 14, 0.55);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(139, 122, 184, 0.38);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(192, 132, 252, 0.72);
+}
+

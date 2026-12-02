@@ -1,0 +1,86 @@
+export interface ReleaseNoteEntry {
+  version: string;
+  date: string;
+  title: string;
+  status: 'Current Build' | 'Previous Build';
+  highlights: string[];
+}
+
+export const CURRENT_BUILD = {
+  version: '0.9.7',
+  channel: 'Playtest',
+  statusText: 'Up to date',
+  headline: 'Unified Painted-Ink Gothic Arenas & Highbrow Verdicts',
+};
+
+export const RELEASE_NOTES: ReleaseNoteEntry[] = [
+  {
+    version: '0.9.7',
+    date: 'Dec 2026',
+    title: 'Unified Painted-Ink Gothic Arenas & Highbrow Verdicts',
+    status: 'Current Build',
+    highlights: [
+      'Replaced procedural polygon arenas with bespoke painted-ink gothic battlegrounds for both Feed King (Chasm Clifftop Courtyard) and Fateful (Stormy Night Emergency Room Ward), matching the exact illustration craft of the Startup Splash and Sanctuary.',
+      'Added matching painted-ink Y-sorted depth props (broken mossy gothic stone planters and weathered rolling hospital gurneys) with 1:1 calibrated cliff/wall collision and pixel-locked extraction rifts masked strictly inside the northern stone archway and EXIT double doors.',
+      'Upgraded Run End death screens with 40 non-repeating, track-specific highbrow condescending verdicts tailored to Feed King and Fateful across early, boss, encore, and standard runs.',
+      'Retired 75 KB of obsolete procedural polygon code while preserving track-scoped bitmap streaming for lean, crash-free Sanctuary transitions.',
+    ],
+  },
+  {
+    version: '0.9.6',
+    date: 'Dec 2026',
+    title: 'Gothic Cast Remake, Archway Rift & Synergy Mastery',
+    status: 'Previous Build',
+    highlights: [
+      'Unified GlitchBorn gothic typography & stylized colors across every UI panel, star explanation, HUD bar, and combat readout, paired with painted gothic sprites for the Hero, Lager Bot, Lilbot, all foes, all bosses, and Blood-Obsidian Risk Shrines.',
+      'Rebuilt the Track Portal as a live swirling purple arcane gateway directly inside the Sanctuary stone archway, and added Blood-Obsidian Risk Shrine curse/reward previews with a 2.5s stand-in-circle ignition ritual.',
+      'Fixed the Satchel overlap/infinite stash-equip exploit and added live drag-and-hold synergy previews showing matching relics and Resonance links while positioning pieces.',
+      'Reworked Constellation stars to 1→2→3→4→5 SP linear costs with Character Level tier gates (Lv 1/5/10/15), branch completion, the Twin Mythic Conduit Keystone, per-skill synergy rarity caps, and a progressive 5-Seal stacked Rift Contract unlock ladder.',
+    ],
+  },
+  {
+    version: '0.9.5',
+    date: 'Dec 2026',
+    title: 'Gothic Artifacts, Synergy Balance & Longevity',
+    status: 'Previous Build',
+    highlights: [
+      'Replaced square dock tiles, HUD controls, and minimap with bespoke painted gothic emblems, sculpted frames, and a circular astrolabe compass.',
+      'Fixed 3-cell L-shaped books & relics so their art and badges stay strictly inside their 3 occupied squares with zero corner overlap.',
+      'Overhauled Constellation pricing to a steep exponential per-tier curve, added Satchel Resonance & 12 Cross-Skill Combos, and balanced Guaranteed-Crit capstones with a 70% base Lv1 Crit DMG trade-off that still scales 100% with Crit gear.',
+      'Added Forge Sealed-Affix Reforging, 5 toggleable Gothic Risk Contracts, and Per-Track Mastery Ranks & Encore Milestones.',
+    ],
+  },
+  {
+    version: '0.9.4',
+    date: 'Dec 2026',
+    title: 'Startup Continuity & Touch Feel',
+    status: 'Previous Build',
+    highlights: [
+      'Added full-art Sanctuary startup & loading screen with live build status and update notes.',
+      'Upgraded Android thumbstick to zero-lag dynamic-follow steering with presets and 85%–160% fine scale.',
+      'Reset test progression cleanly to Level 1 with clear overall XP tracking and two-tap save reset.',
+    ],
+  },
+  {
+    version: '0.9.3',
+    date: 'Nov 2026',
+    title: 'Portrait Sanctuary & Reliquary Art',
+    status: 'Previous Build',
+    highlights: [
+      'Rebuilt lobby around portrait-first Android ergonomics with bespoke painted Sanctuary landmarks.',
+      'Added one-tap Claim All across Foes, Achievements, Tactical Unlocks, and Bounties.',
+      'Replaced Glitched Chests with Iron-Bound Cursed Reliquaries and soft-edge arcane typography.',
+    ],
+  },
+  {
+    version: '0.9.2',
+    date: 'Nov 2026',
+    title: 'Beat-Synced Waves & Solid Cliffs',
+    status: 'Previous Build',
+    highlights: [
+      'Synced enemy ambushes and chorus surge drops directly to each song’s beat structure.',
+      'Replaced Phantom Orbit with Floating Runic Saw-Glaives and sealed cliff boundaries.',
+      'Softened menus and removed hard colored borders across every Sanctuary screen.',
+    ],
+  },
+];

@@ -1,0 +1,566 @@
+import {
+  BackpackItemDef,
+  BackpackItemInstance,
+  PlayerProfile,
+  RarityTier,
+  RiskContractId,
+  RolledAffix,
+  TrackMasteryRecord,
+} from './types';
+import { getItemLevel, rollAffixesForItem } from './items';
+
+// =========================================================================
+// 1. PROGRESSIVE 5-STEP STACKED RIFT CONTRACTS & RIFT TIER UNLOCK LADDER
+// =========================================================================
+
+export interface RiskContractDef {
+  id: RiskContractId;
+  order: 1 | 2 | 3 | 4 | 5;
+  title: string;
+  sigil: string;
+  accent: string;
+  curseSummary: string;
+  rewardSummary: string;
+  unlockRequirementLabel: string;
+  xpBonusPct: number;
+  shardBonusPct: number;
+  dropLuckBonus: number;
+  bonusBossDropPct: number;
+  enemyHpBonusPct?: number;
+  enemySpeedBonusPct?: number;
+  enemyDmgBonusPct?: number;
+  extraSurgeFoes?: number;
+  healingPenaltyPct?: number;
+  mpRegenPenaltyPct?: number;
+  earlyEnrageHpFrac?: number;
+}
+
+export const RISK_CONTRACTS: RiskContractDef[] = [
+  {
+    id: 'ironbound_swarm',
+    order: 1,
+    title: 'Seal I · Ironbound Swarm',
+    sigil: 'I',
+    accent: '#94A3B8',
+    curseSummary: 'Foes & elites gain +30% Max HP and heavier obsidian plating.',
+    rewardSummary: '+25% XP · +30% Shards · +15% Luck · +12% Extra Boss Drop',
+    unlockRequirementLabel: 'Available from Run 1 — Clear with Seal I to unlock Seal II.',
+    xpBonusPct: 25,
+    shardBonusPct: 30,
+    dropLuckBonus: 15,
+    bonusBossDropPct: 12,
+    enemyHpBonusPct: 30,
+  },
+  {
+    id: 'relentless_tempo',
+    order: 2,
+    title: 'Seal II · Relentless Tempo',
+    sigil: 'II',
+    accent: '#38BDF8',
+    curseSummary: 'Enemies advance +16% faster and song surges spawn +2 extra foes.',
+    rewardSummary: '+28% XP · +35% Shards · +16% Luck · +15% Extra Boss Drop',
+    unlockRequirementLabel: 'Unlock by extracting with Seal I active. Clear I + II together for Seal III.',
+    xpBonusPct: 28,
+    shardBonusPct: 35,
+    dropLuckBonus: 16,
+    bonusBossDropPct: 15,
+    enemySpeedBonusPct: 16,
+    extraSurgeFoes: 2,
+  },
+  {
+    id: 'blood_tithe',
+    order: 3,
+    title: 'Seal III · Blood Tithe',
+    sigil: 'III',
+    accent: '#FB7185',
+    curseSummary: 'All healing, leech, and HP regeneration are reduced by 35%.',
+    rewardSummary: '+32% XP · +40% Shards · +20% Luck · +18% Extra Boss Drop',
+    unlockRequirementLabel: 'Unlock by extracting with Seals I + II stacked. Clear I–III together for Seal IV.',
+    xpBonusPct: 32,
+    shardBonusPct: 40,
+    dropLuckBonus: 20,
+    bonusBossDropPct: 18,
+    healingPenaltyPct: 35,
+  },
+  {
+    id: 'cursed_surge',
+    order: 4,
+    title: 'Seal IV · Cursed Surge',
+    sigil: 'IV',
+    accent: '#F59E0B',
+    curseSummary: 'Enemy hits deal +25% damage and bosses enrage earlier at 65% HP.',
+    rewardSummary: '+36% XP · +45% Shards · +24% Luck · +22% Extra Boss Drop',
+    unlockRequirementLabel: 'Unlock by extracting with Seals I–III stacked. Clear I–IV together for Seal V.',
+    xpBonusPct: 36,
+    shardBonusPct: 45,
+    dropLuckBonus: 24,
+    bonusBossDropPct: 22,
+    enemyDmgBonusPct: 25,
+    earlyEnrageHpFrac: 0.65,
+  },
+  {
+    id: 'blighted_aether',
+    order: 5,
+    title: 'Seal V · Blighted Aether',
+    sigil: 'V',
+    accent: '#C084FC',
+    curseSummary: 'Passive MP regeneration reduced by 25% — tests Siphon & Physical builds.',
+    rewardSummary: '+42% XP · +55% Shards · +30% Luck · +33% Extra Boss Drop',
+    unlockRequirementLabel: 'Unlock by extracting with Seals I–IV stacked. Stack all V for Peak Archive Loot.',
+    xpBonusPct: 42,
+    shardBonusPct: 55,
+    dropLuckBonus: 30,
+    bonusBossDropPct: 33,
+    mpRegenPenaltyPct: 25,
+  },
+];
+
+export const RISK_CONTRACT_ORDER: RiskContractId[] = RISK_CONTRACTS.map((c) => c.id);
+
+export const RISK_CONTRACT_MAP: Record<RiskContractId, RiskContractDef> = Object.fromEntries(
+  RISK_CONTRACTS.map((c) => [c.id, c]),
+) as Record<RiskContractId, RiskContractDef>;
+
+export function getUnlockedContractTier(profile: PlayerProfile): number {
+  return Math.max(1, Math.min(5, profile.unlockedContractTier ?? 1));
+}
+
+export function isContractUnlocked(profile: PlayerProfile, contractId: RiskContractId): boolean {
+  const def = RISK_CONTRACT_MAP[contractId];
+  if (!def) return false;
+  return def.order <= getUnlockedContractTier(profile);
+}
+
+export function getUnlockedRiskTier(profile: PlayerProfile): number {
+  return Math.max(0, Math.min(3, profile.unlockedRiskTier ?? 0));
+}
+
+export function getRequiredStackIds(tier: number): RiskContractId[] {
+  const clamped = Math.max(1, Math.min(5, tier));
+  return RISK_CONTRACT_ORDER.slice(0, clamped);
+}
+
+export function sanitizeActiveContracts(
+  profile: PlayerProfile,
+  ids?: RiskContractId[],
+): RiskContractId[] {
+  const maxTier = getUnlockedContractTier(profile);
+  const validSet = new Set(RISK_CONTRACT_ORDER.slice(0, maxTier));
+  return Array.from(new Set((ids ?? []).filter((id) => validSet.has(id))));
+}
+
+/**
+ * Evaluates sequential stacked Rift Contract unlock after a full song extraction:
+ * - Clearing with Seal 1 -> unlocks Seal 2
+ * - Clearing with Seals 1+2 together -> unlocks Seal 3
+ * - Clearing with Seals 1+2+3 together -> unlocks Seal 4
+ * - Clearing with Seals 1+2+3+4 together -> unlocks Seal 5
+ */
+export function evaluateContractLadderUnlock(
+  currentUnlockedTier: number,
+  activeContracts: RiskContractId[],
+  completedFullSong: boolean,
+): { nextTier: number; newlyUnlockedSeal: RiskContractDef | null } {
+  const cur = Math.max(1, Math.min(5, currentUnlockedTier));
+  if (!completedFullSong || cur >= 5) {
+    return { nextTier: cur, newlyUnlockedSeal: null };
+  }
+  const activeSet = new Set(activeContracts);
+  const required = getRequiredStackIds(cur);
+  const satisfied = required.every((id) => activeSet.has(id));
+  if (!satisfied) {
+    return { nextTier: cur, newlyUnlockedSeal: null };
+  }
+  const nextTier = Math.min(5, cur + 1);
+  return {
+    nextTier,
+    newlyUnlockedSeal: RISK_CONTRACTS[nextTier - 1] ?? null,
+  };
+}
+
+/**
+ * Sequential Rift Risk Tier unlock (0 -> 1 -> 2 -> 3) upon completing a full song on the current highest unlocked Rift Tier.
+ */
+export function evaluateRiskTierUnlock(
+  currentUnlockedRisk: number,
+  runRiskTier: number,
+  completedFullSong: boolean,
+): { nextRiskTier: number; unlockedNewRisk: boolean } {
+  const cur = Math.max(0, Math.min(3, currentUnlockedRisk));
+  if (!completedFullSong || cur >= 3) {
+    return { nextRiskTier: cur, unlockedNewRisk: false };
+  }
+  if (runRiskTier >= cur) {
+    return { nextRiskTier: cur + 1, unlockedNewRisk: true };
+  }
+  return { nextRiskTier: cur, unlockedNewRisk: false };
+}
+
+export interface ComputedContractModifiers {
+  activeIds: RiskContractId[];
+  activeCount: number;
+  challengeRating: number;
+  xpMult: number;
+  shardMult: number;
+  dropLuckBonus: number;
+  bonusBossDropPct: number; // Chance for an extra relic chest from Mini-Bosses / Bosses / Encore
+  enemyHpMult: number;
+  enemySpeedMult: number;
+  enemyDmgMult: number;
+  extraSurgeFoes: number;
+  healingMult: number;
+  mpRegenMult: number;
+  bossEnrageThreshold: number;
+  fullFiveStackActive: boolean;
+}
+
+export function computeContractModifiers(
+  activeContracts?: RiskContractId[],
+): ComputedContractModifiers {
+  const unique = Array.from(
+    new Set((activeContracts ?? []).filter((id): id is RiskContractId => Boolean(RISK_CONTRACT_MAP[id]))),
+  );
+  let xpBonusPct = 0;
+  let shardBonusPct = 0;
+  let dropLuckBonus = 0;
+  let bonusBossDropPct = 0;
+  let enemyHpBonusPct = 0;
+  let enemySpeedBonusPct = 0;
+  let enemyDmgBonusPct = 0;
+  let extraSurgeFoes = 0;
+  let healingPenaltyPct = 0;
+  let mpRegenPenaltyPct = 0;
+  let bossEnrageThreshold = 0.5;
+
+  for (const id of unique) {
+    const def = RISK_CONTRACT_MAP[id];
+    xpBonusPct += def.xpBonusPct;
+    shardBonusPct += def.shardBonusPct;
+    dropLuckBonus += def.dropLuckBonus;
+    bonusBossDropPct += def.bonusBossDropPct;
+    enemyHpBonusPct += def.enemyHpBonusPct ?? 0;
+    enemySpeedBonusPct += def.enemySpeedBonusPct ?? 0;
+    enemyDmgBonusPct += def.enemyDmgBonusPct ?? 0;
+    extraSurgeFoes += def.extraSurgeFoes ?? 0;
+    healingPenaltyPct += def.healingPenaltyPct ?? 0;
+    mpRegenPenaltyPct += def.mpRegenPenaltyPct ?? 0;
+    if (def.earlyEnrageHpFrac && def.earlyEnrageHpFrac > bossEnrageThreshold) {
+      bossEnrageThreshold = def.earlyEnrageHpFrac;
+    }
+  }
+
+  // Stacking synergy bonus when running multiple Seals together (rewards 2/3/4/5 stacked runs)
+  const stackSynergyMult = unique.length >= 5 ? 1.25 : unique.length >= 3 ? 1.12 : 1.0;
+
+  return {
+    activeIds: unique,
+    activeCount: unique.length,
+    challengeRating: unique.length,
+    xpMult: 1 + (xpBonusPct * stackSynergyMult) / 100,
+    shardMult: 1 + (shardBonusPct * stackSynergyMult) / 100,
+    dropLuckBonus: Math.round(dropLuckBonus * stackSynergyMult),
+    bonusBossDropPct: Math.min(100, Math.round(bonusBossDropPct * stackSynergyMult)),
+    enemyHpMult: 1 + enemyHpBonusPct / 100,
+    enemySpeedMult: 1 + enemySpeedBonusPct / 100,
+    enemyDmgMult: 1 + enemyDmgBonusPct / 100,
+    extraSurgeFoes,
+    healingMult: Math.max(0.35, 1 - healingPenaltyPct / 100),
+    mpRegenMult: Math.max(0.45, 1 - mpRegenPenaltyPct / 100),
+    bossEnrageThreshold,
+    fullFiveStackActive: unique.length >= 5,
+  };
+}
+
+// =========================================================================
+// 2. GOTHIC RISK SHRINE RITES (CLEAR CURSE & REWARD PREVIEW)
+// =========================================================================
+
+export interface RiskShrineRiteDef {
+  id: string;
+  title: string;
+  curseSummary: string;
+  rewardSummary: string;
+  surgeDurationSec: number;
+  extraAmbushCount: number;
+  bonusXpFrac: number;
+  bonusShards: number;
+  enemyHpBoost: number;
+  hpTaxFrac?: number;
+}
+
+export const RISK_SHRINE_RITES: RiskShrineRiteDef[] = [
+  {
+    id: 'rite_obsidian_swarm',
+    title: 'Rite of the Obsidian Swarm',
+    curseSummary: 'Unleashes a 20s Rift Surge & 6 armored ambush foes from the jagged edge.',
+    rewardSummary: 'Guaranteed Boss Relic Chest · +25% Run XP · +8 Shards',
+    surgeDurationSec: 20,
+    extraAmbushCount: 6,
+    bonusXpFrac: 0.25,
+    bonusShards: 8,
+    enemyHpBoost: 1.22,
+  },
+  {
+    id: 'rite_blood_offering',
+    title: 'Rite of the Blood Offering',
+    curseSummary: 'Drains 18% current HP on ignition & summons 5 enraged shadow hunters.',
+    rewardSummary: 'Guaranteed Boss Relic Chest · +30% Run XP · +12 Shards',
+    surgeDurationSec: 18,
+    extraAmbushCount: 5,
+    bonusXpFrac: 0.3,
+    bonusShards: 12,
+    enemyHpBoost: 1.28,
+    hpTaxFrac: 0.18,
+  },
+  {
+    id: 'rite_warden_bell',
+    title: 'Rite of the Warden Bell',
+    curseSummary: 'Calls a 22s heavy elite siege pack (+35% HP) straight to the altar.',
+    rewardSummary: 'Guaranteed Boss Relic Chest · +28% Run XP · +10 Shards',
+    surgeDurationSec: 22,
+    extraAmbushCount: 5,
+    bonusXpFrac: 0.28,
+    bonusShards: 10,
+    enemyHpBoost: 1.35,
+  },
+  {
+    id: 'rite_crimson_tempo',
+    title: 'Rite of Crimson Tempo',
+    curseSummary: 'Triggers a 24s frenzied rift storm with rapid edge incursions.',
+    rewardSummary: 'Guaranteed Boss Relic Chest · +25% Run XP · +9 Shards',
+    surgeDurationSec: 24,
+    extraAmbushCount: 7,
+    bonusXpFrac: 0.25,
+    bonusShards: 9,
+    enemyHpBoost: 1.18,
+  },
+];
+
+// =========================================================================
+// 3. FORGE AFFIX REFORGING & SINGLE-AFFIX LOCK (SALVAGE SHARD SINK)
+// =========================================================================
+
+export const REFORGE_BASE_COST: Record<RarityTier, number> = {
+  Common: 18,
+  Uncommon: 24,
+  Rare: 36,
+  Epic: 55,
+  Legendary: 80,
+  Mythic: 110,
+};
+
+export function getReforgeShardCost(rarity: RarityTier, hasLockedAffix: boolean): number {
+  const base = REFORGE_BASE_COST[rarity] ?? 28;
+  return hasLockedAffix ? Math.round(base * 2.2) : base;
+}
+
+export function rerollAffixesWithLock(
+  def: BackpackItemDef,
+  item: BackpackItemInstance,
+  lockedAffixId?: string | null,
+): RolledAffix[] {
+  const itemLv = getItemLevel(item);
+  let fresh = rollAffixesForItem(def, item.rarity, item.tier, itemLv);
+  if (fresh.length === 0) {
+    fresh = rollAffixesForItem(def, 'Uncommon', item.tier, itemLv).slice(0, 1);
+  }
+  if (!lockedAffixId || item.affixes.length <= 1) return fresh;
+  const locked = item.affixes.find((a) => a.id === lockedAffixId);
+  if (!locked) return fresh;
+
+  const targetCount = Math.max(1, item.affixes.length, fresh.length);
+  const filtered = fresh.filter((a) => {
+    if (locked.statKey && a.statKey === locked.statKey) return false;
+    if (locked.skillId && a.skillId === locked.skillId) return false;
+    return true;
+  });
+
+  if (filtered.length < targetCount - 1) {
+    const extra = rollAffixesForItem(def, item.rarity, item.tier, itemLv);
+    for (const candidate of extra) {
+      if (filtered.length >= targetCount - 1) break;
+      const dupLocked =
+        (locked.statKey && candidate.statKey === locked.statKey) ||
+        (locked.skillId && candidate.skillId === locked.skillId);
+      const dupExisting = filtered.some(
+        (e) =>
+          (candidate.statKey && e.statKey === candidate.statKey) ||
+          (candidate.skillId && e.skillId === candidate.skillId),
+      );
+      if (!dupLocked && !dupExisting) filtered.push(candidate);
+    }
+  }
+
+  return [locked, ...filtered.slice(0, targetCount - 1)];
+}
+
+// =========================================================================
+// 4. PER-TRACK MASTERY RANKS & ENDLESS ENCORE MILESTONES
+// =========================================================================
+
+export interface TrackMasteryMilestoneDef {
+  id: string;
+  trackId: string;
+  title: string;
+  detail: string;
+  spReward: number;
+  shardReward: number;
+  isComplete: (rec: TrackMasteryRecord) => boolean;
+  progressText: (rec: TrackMasteryRecord) => string;
+}
+
+export const EMPTY_TRACK_MASTERY: TrackMasteryRecord = {
+  clears: 0,
+  bestRiskTier: 0,
+  bestContractCount: 0,
+  bestChallengeRating: 0,
+  bestEncoreLoop: 0,
+  bestKills: 0,
+};
+
+export function getTrackMasteryRecord(
+  profile: PlayerProfile,
+  trackId: string,
+): TrackMasteryRecord {
+  return profile.trackMastery?.[trackId] ?? EMPTY_TRACK_MASTERY;
+}
+
+export function computeTrackMasteryRank(rec: TrackMasteryRecord): {
+  rank: number;
+  title: string;
+  nextHint: string;
+} {
+  let rank = 0;
+  if (rec.clears >= 1) rank += 1;
+  if (rec.clears >= 3) rank += 1;
+  if (rec.clears >= 8) rank += 1;
+  if (rec.bestRiskTier >= 1) rank += 1;
+  if (rec.bestRiskTier >= 2) rank += 1;
+  if (rec.bestRiskTier >= 3) rank += 1;
+  if (rec.bestContractCount >= 1) rank += 1;
+  if (rec.bestContractCount >= 3) rank += 1;
+  if (rec.bestEncoreLoop >= 2) rank += 1;
+  if (rec.bestEncoreLoop >= 3) rank += 1;
+
+  const titles = [
+    'Unproven',
+    'Initiate',
+    'Crypt Seeker',
+    'Signal Warden',
+    'Rift Stalker',
+    'Cursed Extractor',
+    'Encore Hunter',
+    'Obsidian Regent',
+    'Abyssal Lord',
+    'Archive Sovereign',
+    'Glitchborn Eternal',
+  ];
+
+  const nextHint =
+    rec.clears < 1
+      ? 'Extract a full song clear'
+      : rec.bestRiskTier < 1
+        ? 'Clear on Risk 1+'
+        : rec.bestContractCount < 1
+          ? 'Extract with 1+ Rift Seal'
+          : rec.bestEncoreLoop < 2
+            ? 'Clear Encore Loop 2'
+            : rec.bestRiskTier < 3
+              ? 'Clear Risk 3 · Glitchborn'
+              : rec.bestEncoreLoop < 3
+                ? 'Conquer Encore Loop 3+'
+                : 'Peak Archive Mastery';
+
+  return {
+    rank,
+    title: titles[Math.min(titles.length - 1, rank)],
+    nextHint,
+  };
+}
+
+export function getTrackMasteryMilestones(trackId: string, trackLabel: string): TrackMasteryMilestoneDef[] {
+  return [
+    {
+      id: `tm_${trackId}_clear1`,
+      trackId,
+      title: `${trackLabel}: First Extraction`,
+      detail: `Complete and extract a full run on ${trackLabel}.`,
+      spReward: 1,
+      shardReward: 12,
+      isComplete: (r) => r.clears >= 1,
+      progressText: (r) => `${Math.min(1, r.clears)}/1 Clears`,
+    },
+    {
+      id: `tm_${trackId}_contract1`,
+      trackId,
+      title: `${trackLabel}: Sealed Oath`,
+      detail: `Extract on ${trackLabel} with at least 1 active Rift Contract Seal.`,
+      spReward: 2,
+      shardReward: 20,
+      isComplete: (r) => r.bestContractCount >= 1,
+      progressText: (r) => `${Math.min(1, r.bestContractCount)}/1 Seal`,
+    },
+    {
+      id: `tm_${trackId}_encore2`,
+      trackId,
+      title: `${trackLabel}: Encore Survivor`,
+      detail: `Clear Encore Loop 2+ and defeat the Encore Monster on ${trackLabel}.`,
+      spReward: 2,
+      shardReward: 28,
+      isComplete: (r) => r.bestEncoreLoop >= 2,
+      progressText: (r) => `Best Loop ${r.bestEncoreLoop}/2`,
+    },
+    {
+      id: `tm_${trackId}_challenge4`,
+      trackId,
+      title: `${trackLabel}: High-Curse Mastery`,
+      detail: `Extract with Challenge Rating 4+ (Risk Tier + Active Seals ≥ 4).`,
+      spReward: 3,
+      shardReward: 42,
+      isComplete: (r) => r.bestChallengeRating >= 4,
+      progressText: (r) => `Rating ${Math.min(4, r.bestChallengeRating)}/4`,
+    },
+    {
+      id: `tm_${trackId}_encore3`,
+      trackId,
+      title: `${trackLabel}: Endless Sovereign`,
+      detail: `Survive and extract at Encore Loop 3 or deeper on ${trackLabel}.`,
+      spReward: 4,
+      shardReward: 65,
+      isComplete: (r) => r.bestEncoreLoop >= 3,
+      progressText: (r) => `Best Loop ${r.bestEncoreLoop}/3`,
+    },
+  ];
+}
+
+export function countUnclaimedTrackMastery(
+  profile: PlayerProfile,
+  trackIds: Array<{ trackId: string; displayName: string }>,
+): number {
+  const claimed = new Set(profile.claimedTrackMasteryIds ?? []);
+  let count = 0;
+  for (const tr of trackIds) {
+    const rec = getTrackMasteryRecord(profile, tr.trackId);
+    for (const m of getTrackMasteryMilestones(tr.trackId, tr.displayName)) {
+      if (m.isComplete(rec) && !claimed.has(m.id)) count += 1;
+    }
+  }
+  return count;
+}
+
+// =========================================================================
+// 5. GUARANTEED-CRIT MYTHIC CAPSTONE BASE-LV1 TRADE-OFF MATH
+// =========================================================================
+
+export const BASE_LEVEL_1_CRIT_BONUS_PCT = 60; // +60% base crit damage at Lv1 (1.60x)
+export const GUARANTEED_CRIT_BASE_SCALE = 0.7; // 70% of initial Lv1 base crit bonus (+42% -> 1.42x base)
+
+export function computeEffectiveCritMultiplier(
+  bonusCritDamagePct: number,
+  hasGuaranteedCritCapstone: boolean,
+): number {
+  const basePct = hasGuaranteedCritCapstone
+    ? BASE_LEVEL_1_CRIT_BONUS_PCT * GUARANTEED_CRIT_BASE_SCALE
+    : BASE_LEVEL_1_CRIT_BONUS_PCT;
+  return 1 + (basePct + bonusCritDamagePct) / 100;
+}
