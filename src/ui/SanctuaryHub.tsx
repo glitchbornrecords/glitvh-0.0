@@ -12,7 +12,12 @@ import {
 } from '../data/items';
 import { ALL_MYTHIC_POWER_IDS, MYTHIC_POWERS } from '../data/mythics';
 import { ALL_CORE_SKILL_IDS, CORE_SKILLS, MAX_ACTIVE_SKILLS } from '../data/skills';
-import { GLITCH_ECHO_FRAGMENTS } from '../data/story';
+import {
+  GLITCH_ECHO_FRAGMENTS,
+  GLITCH_NPC_DIALOGUES,
+  TACTICAL_ABILITIES,
+  VHS_TAPE_MANIFESTS,
+} from '../data/story';
 import { ACT_1_TRACKS, TrackManifest } from '../data/tracks';
 import {
   GRID_COLS,
@@ -149,10 +154,15 @@ export const SanctuaryHub: React.FC<SanctuaryHubProps> = ({
         >
           {/* CH-01: 4-TAPE DECK, STARTER RUNE, DIFFICULTY 1-4 & RISK SEALS */}
           {channel === 'deck' && (
-            <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+            <div className="artifact-panel artifact-tape-deck grid grid-cols-1 gap-3.5 p-3.5 lg:grid-cols-12">
               <div className="space-y-2.5 lg:col-span-7">
-                <div className="font-mono text-[10px] font-black tracking-widest text-[#22E5FF]">
-                  SELECT BROADCAST CASSETTE (ACT I · ALL 4 TAPES)
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono text-[10px] font-black tracking-widest text-[#22E5FF]">
+                    VCR CASSETTE BAY · {VHS_TAPE_MANIFESTS[activeTrack.trackId]?.tapeCode ?? 'SP // ACT I'}
+                  </span>
+                  <span className="font-mono text-[9.5px] text-[#C4B5FD]">
+                    {GLITCH_NPC_DIALOGUES[0].speakerName}: “{GLITCH_NPC_DIALOGUES[0].line}”
+                  </span>
                 </div>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {ACT_1_TRACKS.map((tr) => {
@@ -312,7 +322,7 @@ export const SanctuaryHub: React.FC<SanctuaryHubProps> = ({
 
           {/* CH-02: PERSISTENT 6x5 SPATIAL GLITCH-GRID BAG & EQUIPPED GEAR */}
           {channel === 'bag' && (
-            <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+            <div className="artifact-panel artifact-satchel grid grid-cols-1 gap-3.5 p-3.5 lg:grid-cols-12">
               <div className="space-y-3 lg:col-span-4">
                 <div className="flex items-center gap-3 rounded-xl border border-[#241E38] bg-[#0B0914] p-2.5">
                   <img
@@ -486,9 +496,9 @@ export const SanctuaryHub: React.FC<SanctuaryHubProps> = ({
             </div>
           )}
 
-          {/* CH-03: 6 MAGIC SKILLS + 3 PHYSICAL 0-MP SIPHON SKILLS + ALL 10 MYTHIC POWERS */}
+          {/* CH-03: 6 MAGIC SKILLS + 3 PHYSICAL 0-MP SIPHON SKILLS + ALL 10 MYTHIC POWERS + TACTICALS */}
           {channel === 'skills' && (
-            <div className="space-y-3.5">
+            <div className="artifact-panel artifact-rune-board space-y-3.5 p-3.5">
               <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
                 <div className="rounded-xl border border-[#2C2442] bg-[#0B0914] p-3">
                   <div className="font-mono text-[10px] font-black tracking-widest text-[#C084FC]">
@@ -562,12 +572,31 @@ export const SanctuaryHub: React.FC<SanctuaryHubProps> = ({
                   })}
                 </div>
               </div>
+
+              <div className="rounded-xl border border-[#22E5FF]/35 bg-[#090C16]/90 p-3">
+                <div className="font-mono text-[10px] font-black tracking-widest text-[#22E5FF]">
+                  TACTICAL BROADCAST ABILITIES (4 CORE PASSIVES)
+                </div>
+                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                  {TACTICAL_ABILITIES.map((tac) => (
+                    <div key={tac.id} className="rounded-lg border border-[#1E293B] bg-[#0F1322] p-2">
+                      <div className="font-serif text-xs font-bold" style={{ color: tac.accent }}>
+                        {tac.title}
+                      </div>
+                      <div className="font-mono text-[9px] font-black text-[#E2E8F0]">
+                        {tac.effectLabel}
+                      </div>
+                      <p className="mt-0.5 text-[10px] leading-snug text-[#94A3B8]">{tac.description}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
 
           {/* CH-04: BOUNTIES & CONNECTED QUESTS */}
           {channel === 'bounties' && (
-            <div className="space-y-2.5">
+            <div className="artifact-panel artifact-bounty-board space-y-2.5 p-3.5">
               {BOUNTY_CATALOG.map((b) => {
                 const ev = evaluateBountyProgress(b, progress);
                 return (
@@ -612,7 +641,7 @@ export const SanctuaryHub: React.FC<SanctuaryHubProps> = ({
 
           {/* CH-05: LEXICON & GLITCH-ECHOES */}
           {channel === 'lexicon' && (
-            <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-12">
+            <div className="artifact-panel artifact-grimoire grid grid-cols-1 gap-3.5 p-3.5 lg:grid-cols-12">
               <div className="parchment-panel rounded-2xl p-4 lg:col-span-8">
                 <div className="font-mono text-[10px] font-black tracking-[0.2em] text-[#5C3A21]">
                   CH-01 BESTIARY // PARCHMENT TOME
@@ -685,9 +714,9 @@ export const SanctuaryHub: React.FC<SanctuaryHubProps> = ({
 
           {/* CH-06: LAGER BOT'S PERSISTENT RELIC FORGE */}
           {channel === 'forge' && (
-            <div className="space-y-3">
-              <div className="rounded-xl border border-[#F59E0B]/40 bg-[#0B0914] px-4 py-3 font-mono text-xs text-[#FDE68A]">
-                LAGER BOT (SMITHY): “Yeah, whatever, I’m just gonna smash things to death until they’re cooler. Forged gear goes straight into your CH-02 Glitch-Grid Bag.”
+            <div className="artifact-panel artifact-forge-hearth space-y-3 p-3.5">
+              <div className="rounded-xl border border-[#F59E0B]/40 bg-[#0B0914]/90 px-4 py-3 font-mono text-xs text-[#FDE68A]">
+                {GLITCH_NPC_DIALOGUES[1].speakerName} ({GLITCH_NPC_DIALOGUES[1].channel}): “{GLITCH_NPC_DIALOGUES[1].line}”
               </div>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
                 {FORGE_RECIPES.map((rec) => {

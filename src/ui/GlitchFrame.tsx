@@ -25,17 +25,19 @@ export const GlitchFrame: React.FC<GlitchFrameProps> = ({
   accent = 'violet',
 }) => {
   return (
-    <div className={`gothic-frame rounded-xl ${className}`}>
+    <div className={`gothic-frame artifact-panel ${className}`}>
       {accent !== 'none' && (
         <div
-          className={`pointer-events-none absolute inset-x-4 top-0 h-[2px] bg-gradient-to-r ${ACCENT_GRADIENTS[accent]} opacity-80`}
+          className={`pointer-events-none absolute inset-x-6 top-0 h-[2px] bg-gradient-to-r ${ACCENT_GRADIENTS[accent]} opacity-90`}
         />
       )}
-      {/* Four wrought-iron corner rivets */}
-      <span className="pointer-events-none absolute left-1.5 top-1.5 h-1.5 w-1.5 rounded-full border border-[#09090D] bg-[#6B6285]" />
-      <span className="pointer-events-none absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full border border-[#09090D] bg-[#6B6285]" />
-      <span className="pointer-events-none absolute bottom-1.5 left-1.5 h-1.5 w-1.5 rounded-full border border-[#09090D] bg-[#6B6285]" />
-      <span className="pointer-events-none absolute bottom-1.5 right-1.5 h-1.5 w-1.5 rounded-full border border-[#09090D] bg-[#6B6285]" />
+      {/* Sculpted gothic corner brackets & wrought-iron rivets */}
+      <span className="pointer-events-none absolute left-2 top-2 h-2.5 w-2.5 border-l-2 border-t-2 border-[#C084FC]/60" />
+      <span className="pointer-events-none absolute right-2 top-2 h-2.5 w-2.5 border-r-2 border-t-2 border-[#C084FC]/60" />
+      <span className="pointer-events-none absolute bottom-2 left-2 h-2.5 w-2.5 border-b-2 border-l-2 border-[#22E5FF]/50" />
+      <span className="pointer-events-none absolute bottom-2 right-2 h-2.5 w-2.5 border-b-2 border-r-2 border-[#22E5FF]/50" />
+      <span className="pointer-events-none absolute left-3 top-3 h-1.5 w-1.5 rounded-full border border-[#09090D] bg-[#8B7FA8]" />
+      <span className="pointer-events-none absolute right-3 top-3 h-1.5 w-1.5 rounded-full border border-[#09090D] bg-[#8B7FA8]" />
       {children}
     </div>
   );

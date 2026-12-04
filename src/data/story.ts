@@ -148,3 +148,115 @@ export const GLITCH_ECHO_FRAGMENTS: GlitchEchoFragment[] = [
     requiredRiskTier: 1,
   },
 ];
+
+export type TacticalAbilityId =
+  | 'executioners_mark'
+  | 'void_echo_pulse'
+  | 'sanguine_harvest'
+  | 'overclock_reflex';
+
+export interface TacticalAbilityDef {
+  id: TacticalAbilityId;
+  title: string;
+  accent: string;
+  effectLabel: string;
+  description: string;
+  unlockHint: string;
+}
+
+export const TACTICAL_ABILITIES: TacticalAbilityDef[] = [
+  {
+    id: 'executioners_mark',
+    title: "Executioner's Mark",
+    accent: '#F43F5E',
+    effectLabel: '+28% Boss & Elite DMG',
+    description: 'Locks CRT target crosshairs onto Proxy Hounds and Track Bosses for lethal crit windows.',
+    unlockHint: 'Cleared on Tape 01 Difficulty 1',
+  },
+  {
+    id: 'void_echo_pulse',
+    title: 'Void Echo Pulse',
+    accent: '#22E5FF',
+    effectLabel: 'Boost Releases 6m Shockwave',
+    description: 'Triggering Spacebar Boost discharges an inked shockwave that shoves back swarms.',
+    unlockHint: 'Cleared with 1+ Risk Seal',
+  },
+  {
+    id: 'sanguine_harvest',
+    title: 'Sanguine Harvest',
+    accent: '#A855F7',
+    effectLabel: '+4 MP & +2 HP on Kill',
+    description: 'Shattered foes bleed residual carrier charge directly into your MP & HP bars.',
+    unlockHint: 'Cleared on Difficulty 2+',
+  },
+  {
+    id: 'overclock_reflex',
+    title: 'Overclock Reflex',
+    accent: '#FBBF24',
+    effectLabel: '-15% All Cooldowns',
+    description: 'Pushes VCR tape-deck cadence to SP+ speed across both Magic and Siphon skills.',
+    unlockHint: 'Forged 1+ Mythic Relic',
+  },
+];
+
+export interface VhsTapeManifest {
+  trackId: string;
+  tapeCode: string;
+  broadcastMood: string;
+  trackerNote: string;
+}
+
+export const VHS_TAPE_MANIFESTS: Record<string, VhsTapeManifest> = {
+  track_01_feed_king: {
+    trackId: 'track_01_feed_king',
+    tapeCode: 'SP // CH-01 · 140 BPM',
+    broadcastMood: 'Sunken Ossuary & Black-Water Causeway · Grim Ink-Comic Broadcast',
+    trackerNote: 'Tape 01 holds the earliest Feed King memory loop—twin stone arch bridges over black-water static.',
+  },
+  track_02_fateful: {
+    trackId: 'track_02_fateful',
+    tapeCode: 'SP // CH-02 · 108 BPM',
+    broadcastMood: 'Stormy Midnight Trauma Ward · Haunted Clinical Signal',
+    trackerNote: 'Tape 02 replays the 03:14 AM flatline rupture where Lilbot and Lager Bot split from the husk.',
+  },
+  track_03_cursery_rhymez: {
+    trackId: 'track_03_cursery_rhymez',
+    tapeCode: 'LP // CH-03 · 132 BPM',
+    broadcastMood: 'Possessed Dollhouse & Nursery · Warped Lullaby Static',
+    trackerNote: 'Wallpaper peeling over hospital tile—the nursery clockwork bleeds into Act I.',
+  },
+  track_04_steel_and_flesh: {
+    trackId: 'track_04_steel_and_flesh',
+    tapeCode: 'EP // CH-04 · 136 BPM',
+    broadcastMood: 'Cyber-Forge & Broadcast Voice Spire · Dragon-Core Surge',
+    trackerNote: 'Act I finale frequency where every world starts colliding on the same carrier wave.',
+  },
+};
+
+export interface GlitchNpcDialogue {
+  speakerId: 'lager_bot' | 'blue_bot' | 'lexicon_keeper';
+  speakerName: string;
+  channel: string;
+  line: string;
+}
+
+export const GLITCH_NPC_DIALOGUES: GlitchNpcDialogue[] = [
+  {
+    speakerId: 'blue_bot',
+    speakerName: 'LILBOT',
+    channel: 'CH-01 // TAPE DECK',
+    line: 'Pick ONE starter glyph, stack as many Risk Seals as your spine can handle, and quit stalling at the menu.',
+  },
+  {
+    speakerId: 'lager_bot',
+    speakerName: 'LAGER BOT',
+    channel: 'CH-06 // FORGE HEARTH',
+    line: 'Shards in, Mythic iron out. You bring the static, I bring the hammer and a lukewarm six-pack.',
+  },
+  {
+    speakerId: 'lexicon_keeper',
+    speakerName: 'ARCHIVE VOICE',
+    channel: 'CH-05 // LEXICON',
+    line: 'Every tape cleared peels another layer off the Dead Signal. Read the echoes if you want to remember why you split.',
+  },
+];

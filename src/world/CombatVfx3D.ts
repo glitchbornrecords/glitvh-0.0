@@ -1,4 +1,106 @@
 import * as THREE from 'three';
+import vfxComicMasterUrl from '../assets/art/vfx_comic_combat_master.jpg';
+
+const COMIC_CELL_MAP: Record<Vfx3DKind, { col: number; row: number }> = {
+  bolt: { col: 0, row: 0 },
+  rivet: { col: 0, row: 0 },
+  slash: { col: 1, row: 0 },
+  lash: { col: 1, row: 0 },
+  spark: { col: 2, row: 0 },
+  ember: { col: 0, row: 1 },
+  blight: { col: 1, row: 1 },
+  rift: { col: 2, row: 1 },
+  boost: { col: 2, row: 1 },
+  orbit: { col: 1, row: 0 },
+};
+
+let comicSheetImg: HTMLImageElement | null = null;
+let comicSheetReady = false;
+const comicCellCache = new Map<string, THREE.CanvasTexture>();
+
+function ensureComicMasterLoaded(): void {
+  if (typeof Image === 'undefined' || comicSheetImg) return;
+  const img = new Image();
+  comicSheetImg = img;
+  img.onload = () => {
+    comicSheetReady = true;
+  };
+  img.src = vfxComicMasterUrl;
+}
+
+function getComicVfxCellTexture(kind: Vfx3DKind): THREE.CanvasTexture | null {
+  ensureComicMasterLoaded();
+  if (!comicSheetReady || !comicSheetImg || !comicSheetImg.naturalWidth) return null;
+  const cell = COMIC_CELL_MAP[kind];
+  const key = `${cell.col}_${cell.row}`;
+  const cached = comicCellCache.get(key);
+  if (cached) return cached;
+
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  const cw = comicSheetImg.naturalWidth / 3;
+  const ch = comicSheetImg.naturalHeight / 2;
+  const padX = cw * 0.06;
+  const padY = ch * 0.08;
+  ctx.drawImage(
+    comicSheetImg,
+    cell.col * cw + padX,
+    cell.row * ch + padY,
+    cw - padX * 2,
+    ch - padY * 2,
+    0,
+    0,
+    size,
+    size,
+  );
+  const imgData = ctx.getImageData(0, 0, size, size);
+  const d = imgData.data;
+  const half = size * 0.5;
+  for (let py = 0; py < size; py += 1) {
+    for (let px = 0; px < size; px += 1) {
+      const i = (py * size + px) * 4;
+      const r = d[i];
+      const g = d[i + 1];
+      const b = d[i + 2];
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      const sat = maxC - minC;
+
+      // Key out both near-black and white/bright low-saturation paper backgrounds
+      let alpha = 255;
+      if (maxC < 24) {
+        alpha = 0;
+      } else if (maxC < 64) {
+        alpha = Math.round(((maxC - 24) / 40) * 255);
+      } else if (minC > 195 && sat < 45) {
+        alpha = 0;
+      } else if (minC > 160 && sat < 55) {
+        alpha = Math.round(((195 - minC) / 35) * 255);
+      }
+
+      // Smooth radial edge fade so billboards never show rectangular edges
+      const nx = (px - half) / half;
+      const ny = (py - half) / half;
+      const dist = Math.hypot(nx, ny);
+      if (dist > 0.68) {
+        const edgeFade = Math.max(0, 1 - (dist - 0.68) / 0.28);
+        alpha = Math.round(alpha * edgeFade);
+      }
+
+      d[i + 3] = Math.max(0, Math.min(255, alpha));
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  comicCellCache.set(key, tex);
+  return tex;
+}
 
 export type Vfx3DKind =
   | 'slash'
@@ -46,8 +148,9 @@ export class CombatVfx3D {
 
     if (v.kind === 'slash' || v.kind === 'lash') {
       const arcLen = v.kind === 'lash' ? Math.PI * 1.15 : Math.PI * 0.72;
-      const outerGeom = new THREE.RingGeometry(0.55, 1.0, 22, 1, -arcLen * 0.5, arcLen);
-      const innerGeom = new THREE.RingGeometry(0.76, 0.96, 22, 1, -arcLen * 0.45, arcLen * 0.9);
+      const outerGeom = new THREE.RingGeometry(0.55, 1.0, 40, 1, -arcLen * 0.5, arcLen);
+      const innerGeom = new THREE.RingGeometry(0.76, 0.96, 40, 1, -arcLen * 0.45, arcLen * 0.9);
+      const shardGeom = new THREE.OctahedronGeometry(0.18, 0);
       outerGeom.rotateX(-Math.PI * 0.5);
       innerGeom.rotateX(-Math.PI * 0.5);
 
@@ -67,13 +170,39 @@ export class CombatVfx3D {
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      geoms.push(outerGeom, innerGeom);
+      geoms.push(outerGeom, innerGeom, shardGeom);
       mats.push(outerMat, innerMat);
 
       const outer = new THREE.Mesh(outerGeom, outerMat);
       const inner = new THREE.Mesh(innerGeom, innerMat);
       inner.position.y = 0.04;
       group.add(outer, inner);
+      for (let s = -1; s <= 1; s += 1) {
+        const sp = new THREE.Mesh(shardGeom, innerMat);
+        const sa = s * (arcLen * 0.32);
+        sp.position.set(Math.cos(sa) * 0.88, 0.08, Math.sin(sa) * 0.88);
+        group.add(sp);
+      }
+
+      const comicTex = getComicVfxCellTexture(v.kind);
+      if (comicTex) {
+        const decalGeom = new THREE.PlaneGeometry(2.35, 2.35);
+        decalGeom.rotateX(-Math.PI * 0.5);
+        const decalMat = new THREE.MeshBasicMaterial({
+          map: comicTex,
+          color: v.colorHex,
+          transparent: true,
+          opacity: 0.88,
+          side: THREE.DoubleSide,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        geoms.push(decalGeom);
+        mats.push(decalMat);
+        const decal = new THREE.Mesh(decalGeom, decalMat);
+        decal.position.y = 0.08;
+        group.add(decal);
+      }
 
       return {
         group,
@@ -116,12 +245,15 @@ export class CombatVfx3D {
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      geoms.push(headGeom, trailGeom);
+      const haloGeom = new THREE.TorusGeometry(0.55, 0.055, 8, 16);
+      geoms.push(headGeom, trailGeom, haloGeom);
       mats.push(headMat, trailMat);
 
       const head = new THREE.Mesh(headGeom, headMat);
       const trail = new THREE.Mesh(trailGeom, trailMat);
-      group.add(head, trail);
+      const halo = new THREE.Mesh(haloGeom, trailMat);
+      halo.rotation.x = Math.PI * 0.5;
+      group.add(head, trail, halo);
 
       return {
         group,
@@ -130,6 +262,7 @@ export class CombatVfx3D {
           group.rotation.y = -cur.angle + Math.PI * 0.5;
           const sc = cur.scale * 0.5;
           group.scale.setScalar(sc);
+          halo.rotation.z = simTime * 7;
           if (isOrb) {
             head.rotation.x = simTime * 6;
             head.rotation.y = simTime * 4;
@@ -260,6 +393,26 @@ export class CombatVfx3D {
     const dome = new THREE.Mesh(domeGeom, domeMat);
     dome.position.y = 0.45;
     group.add(ring, dome, flash);
+
+    const comicTex = getComicVfxCellTexture(v.kind);
+    if (comicTex) {
+      const burstGeom = new THREE.PlaneGeometry(2.8, 2.8);
+      burstGeom.rotateX(-Math.PI * 0.5);
+      const burstMat = new THREE.MeshBasicMaterial({
+        map: comicTex,
+        color: v.colorHex,
+        transparent: true,
+        opacity: 0.9,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      geoms.push(burstGeom);
+      mats.push(burstMat);
+      const burst = new THREE.Mesh(burstGeom, burstMat);
+      burst.position.y = 0.22;
+      group.add(burst);
+    }
 
     return {
       group,

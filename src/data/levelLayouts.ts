@@ -58,14 +58,19 @@ const BIOME_LAYOUTS: Record<string, BiomeLayoutSpec> = {
       { id: 'fk_well', x: -21.5, z: 0.5, radius: 2.5 },
       { id: 'fk_shrine', x: FEED_KING_SHRINE.x, z: FEED_KING_SHRINE.z, radius: 1.9 },
       { id: 'fk_forge', x: -31.0, z: 12.5, radius: 1.7 },
+      { id: 'fk_belfry_north', x: 30.5, z: -5.5, radius: 1.35 },
+      { id: 'fk_belfry_south', x: 31.0, z: 10.5, radius: 1.35 },
     ],
     rectColliders: [],
     walkableCheck: (x, z) => {
       const curve = Math.sin(z * 0.18) * 1.1;
-      const inWest = x >= -37.2 && x <= -5.6 + curve && z >= -18.5 && z <= 18.5;
-      const inEast = x >= 5.6 + curve && x <= 36.2 && z >= -20.5 && z <= 17.5;
-      const onNorthBridge = x >= -7.5 && x <= 7.5 && z >= -13.4 && z <= -7.6;
-      const onSouthBridge = x >= -7.5 && x <= 7.5 && z >= 7.6 && z <= 13.4;
+      // Asymmetric 18-vertex clifftop envelope (tapers cleanly at corners)
+      const zLimitWest = Math.abs(x) > 35.0 ? 13.5 : 18.5;
+      const zLimitEast = Math.abs(x) > 33.5 ? 14.0 : 19.5;
+      const inWest = x >= -38.5 && x <= -5.4 + curve && z >= -zLimitWest && z <= zLimitWest;
+      const inEast = x >= 5.4 + curve && x <= 37.5 && z >= -zLimitEast && z <= 17.5;
+      const onNorthBridge = x >= -7.8 && x <= 7.8 && z >= -13.4 && z <= -7.6;
+      const onSouthBridge = x >= -7.8 && x <= 7.8 && z >= 7.6 && z <= 13.4;
       return inWest || inEast || onNorthBridge || onSouthBridge;
     },
     bridgeWaypoints: { northZ: -10.5, southZ: 10.5, riverThreshold: 4.5 },

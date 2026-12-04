@@ -169,6 +169,17 @@ export const SYNERGY_CATALOG: SynergyDef[] = [
     tags: ['+26% DMG', 'CHILL'],
     effect: { dmgPct: 26, slowSec: 1.5 },
   },
+  {
+    id: 'eh_mythic_cinder_crown',
+    title: 'Cinder Crown Nova',
+    description: 'MYTHIC CAPSTONE: Ember Hex detonates slain foes (+34% DMG, +25% Crit).',
+    skillId: 'EmberHex',
+    rarity: 'Mythic',
+    minLevel: 4,
+    isMythicCapstone: true,
+    tags: ['MYTHIC CAPSTONE', 'EXPLODE ON KILL'],
+    effect: { explodeOnKill: true, dmgPct: 34, critChance: 25 },
+  },
 
   // === BLIGHT ORB SYNERGIES ===
   {
@@ -179,6 +190,17 @@ export const SYNERGY_CATALOG: SynergyDef[] = [
     rarity: 'Rare',
     tags: ['+1 ORB', '+3 PIERCE'],
     effect: { extraProj: 1, pierce: 3, dmgPct: 12 },
+  },
+  {
+    id: 'bo_mythic_plague_sovereign',
+    title: 'Plague Sovereign',
+    description: 'MYTHIC CAPSTONE: Blight Orb splits on impact, chills 2s, +28% DMG.',
+    skillId: 'BlightOrb',
+    rarity: 'Mythic',
+    minLevel: 4,
+    isMythicCapstone: true,
+    tags: ['MYTHIC CAPSTONE', 'SPLIT ON HIT'],
+    effect: { splitOnHit: true, slowSec: 2.0, dmgPct: 28 },
   },
 
   // === RIFT PULSE SYNERGIES ===
@@ -191,6 +213,17 @@ export const SYNERGY_CATALOG: SynergyDef[] = [
     tags: ['-24% CD', 'CHILL 2s'],
     effect: { cdrPct: 24, slowSec: 2.0, dmgPct: 22 },
   },
+  {
+    id: 'rp_mythic_horizon',
+    title: 'Singularity Collapse',
+    description: 'MYTHIC CAPSTONE: Rift Pulse detonates slain targets (+36% DMG, +30% Crit).',
+    skillId: 'RiftPulse',
+    rarity: 'Mythic',
+    minLevel: 4,
+    isMythicCapstone: true,
+    tags: ['MYTHIC CAPSTONE', 'EXPLODE ON KILL'],
+    effect: { explodeOnKill: true, dmgPct: 36, critChance: 30 },
+  },
 
   // === PHANTOM ORBIT SYNERGIES ===
   {
@@ -201,6 +234,17 @@ export const SYNERGY_CATALOG: SynergyDef[] = [
     rarity: 'Rare',
     tags: ['+2 BLADES', '+16% DMG'],
     effect: { extraOrbitalBlades: 2, dmgPct: 16 },
+  },
+  {
+    id: 'po_mythic_halo',
+    title: 'Phantom Halo Overdrive',
+    description: 'MYTHIC CAPSTONE: +2 more orbital blades, +24% DMG, +25% Crit Chance.',
+    skillId: 'PhantomOrbit',
+    rarity: 'Mythic',
+    minLevel: 4,
+    isMythicCapstone: true,
+    tags: ['MYTHIC CAPSTONE', '+2 BLADES'],
+    effect: { extraOrbitalBlades: 2, dmgPct: 24, critChance: 25 },
   },
 
   // === RIVET SHOT SYNERGIES ===
@@ -213,6 +257,17 @@ export const SYNERGY_CATALOG: SynergyDef[] = [
     tags: ['+3 PIERCE', '+4 SIPHON'],
     effect: { pierce: 3, dmgPct: 24, siphonBonus: 4 },
   },
+  {
+    id: 'rs_mythic_executioner',
+    title: 'Executioner Railgun',
+    description: 'MYTHIC CAPSTONE: +1 slug, +6 MP Siphon, guaranteed crits on pierced targets.',
+    skillId: 'RivetShot',
+    rarity: 'Mythic',
+    minLevel: 4,
+    isMythicCapstone: true,
+    tags: ['MYTHIC CAPSTONE', '+6 SIPHON'],
+    effect: { extraProj: 1, siphonBonus: 6, dmgPct: 28, guaranteeCrit: true },
+  },
 
   // === CABLE LASH SYNERGIES ===
   {
@@ -223,5 +278,16 @@ export const SYNERGY_CATALOG: SynergyDef[] = [
     rarity: 'Rare',
     tags: ['+3 LIFESTEAL', '-20% CD'],
     effect: { lifeSteal: 3, cdrPct: 20, dmgPct: 18 },
+  },
+  {
+    id: 'cl_mythic_voltaic',
+    title: 'Overclocked Arc Whip',
+    description: 'MYTHIC CAPSTONE: +8 MP Siphon, +4 Lifesteal, +30% DMG, -15% CD.',
+    skillId: 'CableLash',
+    rarity: 'Mythic',
+    minLevel: 4,
+    isMythicCapstone: true,
+    tags: ['MYTHIC CAPSTONE', '+8 SIPHON'],
+    effect: { siphonBonus: 8, lifeSteal: 4, dmgPct: 30, cdrPct: 15 },
   },
 ];

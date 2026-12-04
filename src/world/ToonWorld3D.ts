@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import floorStoneUrl from '../assets/art/arena_feed_king_floor_v2.jpg';
+import t1TerrainSheetUrl from '../assets/art/t1_feed_king_terrain_v2.jpg';
 import { SpriteKey } from '../core/SpriteAtlas';
 import { FEED_KING_SHRINE, getBiomeLayout } from '../data/levelLayouts';
 import { CharacterRig, createCharacterRig } from './CharacterRigs3D';
@@ -94,86 +95,125 @@ function createToonGradientMap(): THREE.DataTexture {
   return tex;
 }
 
-function createProceduralSurfaceTex(biomeId: string, repeatX = 1, repeatY = 1): THREE.CanvasTexture {
-  const size = 512;
+function createPaintedQuadTexture(
+  img: HTMLImageElement,
+  quad: 0 | 1 | 2 | 3,
+  repeatX = 1,
+  repeatY = 1,
+  withBump = false,
+): { diffuse: THREE.CanvasTexture; bump?: THREE.CanvasTexture } {
+  const size = 1024;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d')!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
 
-  const pal = BIOME_PALETTES[biomeId] ?? BIOME_PALETTES.track_01_feed_king;
-  ctx.fillStyle =
-    biomeId === 'track_02_fateful'
-      ? '#2d3b4d'
-      : biomeId === 'track_03_cursery_rhymez'
-        ? '#392c47'
-        : biomeId === 'track_04_steel_and_flesh'
-          ? '#263632'
-          : '#2f3649';
+  const hw = (img.naturalWidth || 512) * 0.5;
+  const hh = (img.naturalHeight || 512) * 0.5;
+  const padX = hw * 0.018;
+  const padY = hh * 0.018;
+  const sx = (quad % 2 === 1 ? hw : 0) + padX;
+  const sy = (quad >= 2 ? hh : 0) + padY;
+  ctx.drawImage(img, sx, sy, hw - padX * 2, hh - padY * 2, 0, 0, size, size);
+
+  const diffuse = new THREE.CanvasTexture(c);
+  diffuse.wrapS = THREE.RepeatWrapping;
+  diffuse.wrapT = THREE.RepeatWrapping;
+  diffuse.repeat.set(repeatX, repeatY);
+  diffuse.anisotropy = 8;
+  diffuse.colorSpace = THREE.SRGBColorSpace;
+
+  if (!withBump) return { diffuse };
+
+  const bc = document.createElement('canvas');
+  bc.width = size;
+  bc.height = size;
+  const bctx = bc.getContext('2d')!;
+  const imgData = ctx.getImageData(0, 0, size, size);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = Math.round(d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114);
+    d[i] = lum;
+    d[i + 1] = lum;
+    d[i + 2] = lum;
+  }
+  bctx.putImageData(imgData, 0, 0);
+  const bump = new THREE.CanvasTexture(bc);
+  bump.wrapS = THREE.RepeatWrapping;
+  bump.wrapT = THREE.RepeatWrapping;
+  bump.repeat.set(repeatX, repeatY);
+  bump.anisotropy = 8;
+  return { diffuse, bump };
+}
+
+function createZoneDecalTexture(primaryHex: number, ringHex: number, spokeCount = 8): THREE.CanvasTexture {
+  const size = 1024;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+  const pStr = `#${primaryHex.toString(16).padStart(6, '0')}`;
+  const rStr = `#${ringHex.toString(16).padStart(6, '0')}`;
+
+  const grad = ctx.createRadialGradient(cx, cy, 48, cx, cy, 496);
+  grad.addColorStop(0, `${pStr}58`);
+  grad.addColorStop(0.55, `${rStr}26`);
+  grad.addColorStop(1, '#00000000');
+  ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
 
-  const cell = 64;
-  for (let row = 0; row < 8; row += 1) {
-    const y = row * cell;
-    const off = biomeId === 'track_01_feed_king' ? (row % 2) * 32 : 0;
-    for (let x = -64; x < size + 64; x += cell) {
-      const bx = x + off;
-      const alt = (row + Math.floor(x / cell)) % 2 === 0;
-      if (biomeId === 'track_03_cursery_rhymez') {
-        ctx.fillStyle = alt ? '#473759' : '#2d2238';
-      } else if (biomeId === 'track_02_fateful') {
-        ctx.fillStyle = alt ? '#36475c' : '#2c3a4c';
-      } else if (biomeId === 'track_04_steel_and_flesh') {
-        ctx.fillStyle = alt ? '#314540' : '#23332f';
-      } else {
-        ctx.fillStyle = alt ? '#3b445c' : '#2e364a';
-      }
-      ctx.fillRect(bx + 2, y + 2, cell - 4, cell - 4);
-      ctx.strokeStyle = '#09090d';
-      ctx.lineWidth = 2.6;
-      ctx.strokeRect(bx + 1, y + 1, cell - 2, cell - 2);
-    }
-  }
+  ctx.strokeStyle = `${rStr}88`;
+  ctx.lineWidth = 7;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 412, 0, Math.PI * 2);
+  ctx.stroke();
 
-  // Subtle painted surface detail matching biome
-  for (let i = 0; i < 30; i += 1) {
-    const mx = ((i * 149) % 470) + 20;
-    const my = ((i * 223) % 470) + 20;
-    ctx.strokeStyle = `#${pal.wireAccent.toString(16).padStart(6, '0')}26`;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(mx, my, 18, 18);
+  ctx.strokeStyle = `${pStr}66`;
+  ctx.lineWidth = 4.5;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 304, 0, Math.PI * 2);
+  ctx.stroke();
+
+  for (let i = 0; i < spokeCount; i += 1) {
+    const a = (i / spokeCount) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * 290, cy + Math.sin(a) * 290);
+    ctx.lineTo(cx + Math.cos(a) * 448, cy + Math.sin(a) * 448);
+    ctx.stroke();
   }
 
   const tex = new THREE.CanvasTexture(c);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeatX, repeatY);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
 
 function createLiquidTexture(accentHex: number): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  c.width = 512;
+  c.height = 512;
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = '#0c1222';
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 512, 512);
   const hexStr = `#${accentHex.toString(16).padStart(6, '0')}`;
-  for (let i = 0; i < 32; i += 1) {
-    const x = (i * 57) % 236 + 10;
-    const y = (i * 83) % 240;
-    ctx.strokeStyle = i % 2 === 0 ? `${hexStr}55` : '#b347ff44';
-    ctx.lineWidth = 2.4;
+  for (let i = 0; i < 64; i += 1) {
+    const x = ((i * 73) % 472) + 20;
+    const y = (i * 109) % 480;
+    ctx.strokeStyle = i % 2 === 0 ? `${hexStr}66` : '#b347ff52';
+    ctx.lineWidth = 3.2;
     ctx.beginPath();
     ctx.moveTo(x, y);
-    ctx.bezierCurveTo(x + 14, y + 12, x - 14, y + 26, x + 4, y + 40);
+    ctx.bezierCurveTo(x + 24, y + 18, x - 24, y + 40, x + 6, y + 62);
     ctx.stroke();
   }
   const tex = new THREE.CanvasTexture(c);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 6);
+  tex.repeat.set(2, 8);
+  tex.anisotropy = 8;
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -228,7 +268,7 @@ export class ToonWorld3D {
       alpha: false,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -260,7 +300,7 @@ export class ToonWorld3D {
     this.riverTex = null;
   }
 
-  private addInkWireframe(mesh: THREE.Mesh, accentHex?: number, threshold = 18): void {
+  private addInkWireframe(mesh: THREE.Mesh, accentHex?: number, threshold = 14): void {
     const edges = new THREE.EdgesGeometry(mesh.geometry, threshold);
     const inkMat = new THREE.LineBasicMaterial({ color: INK_HEX });
     this.worldDisposables.geoms.push(edges);
@@ -273,7 +313,7 @@ export class ToonWorld3D {
       const aMat = new THREE.LineBasicMaterial({
         color: accentHex,
         transparent: true,
-        opacity: 0.42,
+        opacity: 0.56,
       });
       this.worldDisposables.mats.push(aMat);
       const aLines = new THREE.LineSegments(edges, aMat);
@@ -293,13 +333,14 @@ export class ToonWorld3D {
     for (let i = 1; i < pts.length; i += 1) shape.lineTo(pts[i][0], -pts[i][1]);
     shape.closePath();
 
-    const bevel = 0.65;
+    const bevel = 0.72;
     const geom = new THREE.ExtrudeGeometry(shape, {
-      depth: 5.5,
+      depth: 5.8,
       bevelEnabled: true,
       bevelThickness: bevel,
-      bevelSize: 0.85,
-      bevelSegments: 2,
+      bevelSize: 0.95,
+      bevelSegments: 5,
+      curveSegments: 16,
     });
     geom.rotateX(Math.PI * 0.5);
     this.worldDisposables.geoms.push(geom);
@@ -310,6 +351,15 @@ export class ToonWorld3D {
     mesh.castShadow = true;
     this.addInkWireframe(mesh, wireAccent, 18);
     this.worldGroup.add(mesh);
+
+    // Crisp elevated perimeter ink + accent trim loop along the walkable plateau edge
+    const rimPts = pts.map(([px, pz]) => new THREE.Vector3(px, 0.05, pz));
+    const rimGeom = new THREE.BufferGeometry().setFromPoints(rimPts);
+    const rimMat = new THREE.LineBasicMaterial({ color: wireAccent, transparent: true, opacity: 0.85 });
+    this.worldDisposables.geoms.push(rimGeom);
+    this.worldDisposables.mats.push(rimMat);
+    const rimLoop = new THREE.LineLoop(rimGeom, rimMat);
+    this.worldGroup.add(rimLoop);
   }
 
   private buildBridge(
@@ -331,34 +381,45 @@ export class ToonWorld3D {
     this.worldDisposables.geoms.push(deckGeom);
     g.add(deck);
 
-    // Arched Stone Ribs Underneath Deck
-    const archRibGeom = new THREE.TorusGeometry(4.2, 0.45, 6, 16, Math.PI);
+    // Arched Stone Ribs Underneath Deck (higher facet count)
+    const archRibGeom = new THREE.TorusGeometry(4.2, 0.45, 10, 28, Math.PI);
     this.worldDisposables.geoms.push(archRibGeom);
     for (const rz of [-2.4, 2.4]) {
       const rib = new THREE.Mesh(archRibGeom, trimMat);
       rib.position.set(0, -3.2, rz);
-      this.addInkWireframe(rib, undefined, 25);
+      this.addInkWireframe(rib, undefined, 20);
       g.add(rib);
     }
 
-    // Solid North & South Parapet Walls + 4 Gate Posts
+    // Solid North & South Parapet Walls + Keystone Buttresses + 4 Gate Posts
     const paraGeom = new THREE.BoxGeometry(15.6, 0.9, 0.65);
-    const postGeom = new THREE.BoxGeometry(1.15, 1.55, 1.15);
-    this.worldDisposables.geoms.push(paraGeom, postGeom);
+    const keystoneGeom = new THREE.CylinderGeometry(0.65, 0.85, 1.35, 6);
+    const postGeom = new THREE.CylinderGeometry(0.75, 0.92, 1.65, 8);
+    this.worldDisposables.geoms.push(paraGeom, keystoneGeom, postGeom);
     for (const sz of [-2.55, 2.55]) {
       const para = new THREE.Mesh(paraGeom, trimMat);
       para.position.set(0, 0.58, sz);
       para.castShadow = true;
       this.addInkWireframe(para, wireAccent);
-      g.add(para);
+      const keystone = new THREE.Mesh(keystoneGeom, trimMat);
+      keystone.position.set(0, 0.75, sz);
+      this.addInkWireframe(keystone, wireAccent);
+      g.add(para, keystone);
     }
+    const lanternGeom = new THREE.OctahedronGeometry(0.42, 0);
+    const lanternMat = new THREE.MeshBasicMaterial({ color: wireAccent });
+    this.worldDisposables.geoms.push(lanternGeom);
+    this.worldDisposables.mats.push(lanternMat);
     for (const px of [-7.4, 7.4]) {
       for (const pz of [-2.55, 2.55]) {
         const post = new THREE.Mesh(postGeom, trimMat);
         post.position.set(px, 0.82, pz);
         post.castShadow = true;
         this.addInkWireframe(post, wireAccent);
-        g.add(post);
+        const lantern = new THREE.Mesh(lanternGeom, lanternMat);
+        lantern.position.set(px, 1.95, pz);
+        this.addInkWireframe(lantern);
+        g.add(post, lantern);
       }
     }
 
@@ -366,36 +427,43 @@ export class ToonWorld3D {
   }
 
   private buildBackgroundHorizon(pal: BiomeThemePalette, biomeId: string): void {
-    // Clearly visible backlit atmospheric chasm & perimeter horizon silhouettes (cathedral spires / cliff monoliths / towers)
+    // Backlit atmospheric chasm & perimeter horizon silhouettes; keep south/camera side recessed so nothing blocks combat view
     const horizonMat = new THREE.MeshToonMaterial({
       color: pal.cliffHex,
       emissive: pal.wireAccent,
-      emissiveIntensity: 0.14,
+      emissiveIntensity: 0.16,
       gradientMap: this.toonGrad,
     });
     this.worldDisposables.mats.push(horizonMat);
 
-    const mesaGeom = new THREE.CylinderGeometry(5.5, 7.5, 18, 7);
-    const spireGeom = new THREE.ConeGeometry(2.8, 12, 6);
-    this.worldDisposables.geoms.push(mesaGeom, spireGeom);
+    const mesaGeom = new THREE.CylinderGeometry(5.2, 7.4, 18, 7);
+    const plinthGeom = new THREE.CylinderGeometry(3.8, 5.2, 6, 7);
+    const spireGeom = new THREE.ConeGeometry(2.6, 12.5, 6);
+    this.worldDisposables.geoms.push(mesaGeom, plinthGeom, spireGeom);
 
     for (let i = 0; i < 16; i += 1) {
       const ang = (i / 16) * Math.PI * 2;
-      const rad = i % 2 === 0 ? 52 : 58;
+      const isSouthCameraSide = Math.sin(ang) > 0.32;
+      const rad = isSouthCameraSide ? 76 : i % 2 === 0 ? 64 : 72;
       const hx = Math.cos(ang) * rad;
       const hz = Math.sin(ang) * (rad * 0.72);
 
       const mesa = new THREE.Mesh(mesaGeom, horizonMat);
-      mesa.position.set(hx, -6.5 + (i % 3) * 1.4, hz);
+      mesa.position.set(hx, isSouthCameraSide ? -14.5 : -6.0 + (i % 3) * 1.4, hz);
       mesa.rotation.y = ang;
-      this.addInkWireframe(mesa, pal.secondaryAccent, 24);
+      this.addInkWireframe(mesa, pal.secondaryAccent, 16);
       this.worldGroup.add(mesa);
 
-      if (biomeId !== 'track_02_fateful' && i % 2 === 0) {
+      if (!isSouthCameraSide && biomeId !== 'track_02_fateful' && i % 2 === 0) {
+        const plinth = new THREE.Mesh(plinthGeom, horizonMat);
+        plinth.position.set(hx, 3.2 + (i % 3) * 1.2, hz);
+        plinth.rotation.y = ang + 0.35;
+        this.addInkWireframe(plinth, pal.secondaryAccent, 16);
+
         const spire = new THREE.Mesh(spireGeom, horizonMat);
-        spire.position.set(hx, 6.2 + (i % 3) * 1.6, hz);
-        this.addInkWireframe(spire, pal.wireAccent, 24);
-        this.worldGroup.add(spire);
+        spire.position.set(hx, 9.8 + (i % 3) * 1.6, hz);
+        this.addInkWireframe(spire, pal.wireAccent, 15);
+        this.worldGroup.add(plinth, spire);
       }
     }
 
@@ -517,11 +585,8 @@ export class ToonWorld3D {
     blendedStoneTex.repeat.set(0.08, 0.08);
     blendedStoneTex.colorSpace = THREE.SRGBColorSpace;
 
-    const procFloorTex = createProceduralSurfaceTex(trackId, 0.1, 0.1);
-    const bridgeTex = createProceduralSurfaceTex(trackId, 2.6, 1.0);
-    const trimTex = createProceduralSurfaceTex(trackId, 2.0, 2.0);
     this.riverTex = createLiquidTexture(pal.secondaryAccent);
-    this.worldDisposables.texs.push(blendedStoneTex, procFloorTex, bridgeTex, trimTex, this.riverTex);
+    this.worldDisposables.texs.push(blendedStoneTex, this.riverTex);
 
     // Stronger, Crisp 3D Scene Illumination
     const hemi = new THREE.HemisphereLight(0xd4e2ff, 0x2c2246, 1.65);
@@ -529,8 +594,8 @@ export class ToonWorld3D {
     this.dirLight = new THREE.DirectionalLight(0xf0f4ff, 1.85);
     this.dirLight.position.set(-34, 62, -26);
     this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.width = 1024;
-    this.dirLight.shadow.mapSize.height = 1024;
+    this.dirLight.shadow.mapSize.width = 2048;
+    this.dirLight.shadow.mapSize.height = 2048;
     this.dirLight.shadow.camera.near = 5;
     this.dirLight.shadow.camera.far = 160;
     this.dirLight.shadow.camera.left = -52;
@@ -541,24 +606,26 @@ export class ToonWorld3D {
     this.worldGroup.add(this.dirLight);
 
     const groundMat = new THREE.MeshStandardMaterial({
-      map: trackId === 'track_01_feed_king' ? blendedStoneTex : procFloorTex,
-      bumpMap: procFloorTex,
-      bumpScale: 0.28,
+      map: blendedStoneTex,
+      bumpMap: blendedStoneTex,
+      bumpScale: 0.34,
       color: pal.floorTint,
-      roughness: 0.84,
-      metalness: 0.1,
+      roughness: 0.8,
+      metalness: 0.12,
     });
     const cliffMat = new THREE.MeshToonMaterial({
       color: pal.cliffHex,
       gradientMap: this.toonGrad,
     });
-    const bridgeMat = new THREE.MeshToonMaterial({
-      map: bridgeTex,
-      color: 0xaab8d6,
-      gradientMap: this.toonGrad,
+    const bridgeMat = new THREE.MeshStandardMaterial({
+      map: blendedStoneTex,
+      bumpMap: blendedStoneTex,
+      bumpScale: 0.28,
+      color: 0xb4c2e0,
+      roughness: 0.72,
     });
     const trimMat = new THREE.MeshToonMaterial({
-      map: trimTex,
+      map: blendedStoneTex,
       color: pal.trimHex,
       gradientMap: this.toonGrad,
     });
@@ -566,6 +633,30 @@ export class ToonWorld3D {
       color: 0x332e48,
       gradientMap: this.toonGrad,
     });
+
+    // Option A: Async multi-quad painted terrain + baked bump overlay from t1_feed_king_terrain_v2.jpg
+    const terrainImg = new Image();
+    terrainImg.onload = () => {
+      if (this.activeTrackId !== trackId) return;
+      const floorQuad = createPaintedQuadTexture(terrainImg, 0, 0.08, 0.08, true);
+      const bridgeQuad = createPaintedQuadTexture(terrainImg, 2, 2.2, 1.0, true);
+      const trimQuad = createPaintedQuadTexture(terrainImg, 1, 1.8, 1.8, false);
+      this.worldDisposables.texs.push(floorQuad.diffuse, bridgeQuad.diffuse, trimQuad.diffuse);
+      if (floorQuad.bump) this.worldDisposables.texs.push(floorQuad.bump);
+      if (bridgeQuad.bump) this.worldDisposables.texs.push(bridgeQuad.bump);
+      if (trackId === 'track_01_feed_king') {
+        groundMat.map = floorQuad.diffuse;
+        if (floorQuad.bump) groundMat.bumpMap = floorQuad.bump;
+        groundMat.bumpScale = 0.42;
+        groundMat.needsUpdate = true;
+      }
+      bridgeMat.map = bridgeQuad.diffuse;
+      if (bridgeQuad.bump) bridgeMat.bumpMap = bridgeQuad.bump;
+      bridgeMat.needsUpdate = true;
+      trimMat.map = trimQuad.diffuse;
+      trimMat.needsUpdate = true;
+    };
+    terrainImg.src = t1TerrainSheetUrl;
     this.worldDisposables.mats.push(groundMat, cliffMat, bridgeMat, trimMat, darkIronMat);
 
     this.buildBackgroundHorizon(pal, trackId);
@@ -739,7 +830,7 @@ export class ToonWorld3D {
       this.addIslandPolygon(eastPts, groundMat, cliffMat, pal.wireAccent);
 
       // Flowing Black-Water River
-      const riverGeom = new THREE.PlaneGeometry(17.5, 96);
+      const riverGeom = new THREE.PlaneGeometry(17.5, 160);
       const riverMat = new THREE.MeshBasicMaterial({ map: this.riverTex });
       this.worldDisposables.geoms.push(riverGeom);
       this.worldDisposables.mats.push(riverMat);
@@ -752,26 +843,60 @@ export class ToonWorld3D {
       this.buildBridge(-10.5, bridgeMat, trimMat, pal.secondaryAccent);
       this.buildBridge(10.5, bridgeMat, trimMat, pal.secondaryAccent);
 
-      // Carved Stepped West Ossuary Terrace & Stone Well (-21.5, 0.5)
-      const daisGeom = new THREE.CylinderGeometry(6.8, 7.5, 0.45, 16);
-      const wellGeom = new THREE.CylinderGeometry(2.2, 2.5, 1.55, 12);
-      const wellWaterGeom = new THREE.CircleGeometry(1.85, 14);
-      const wellWaterMat = new THREE.MeshBasicMaterial({ color: 0x0e7490 });
-      this.worldDisposables.geoms.push(daisGeom, wellGeom, wellWaterGeom);
-      this.worldDisposables.mats.push(wellWaterMat);
+      // Carved Stepped West Ossuary Terrace & Illuminated Stone Well (-21.5, 0.5)
+      const daisMat = new THREE.MeshToonMaterial({
+        color: 0x4c4678,
+        emissive: pal.wireAccent,
+        emissiveIntensity: 0.08,
+        gradientMap: this.toonGrad,
+      });
+      const daisGeom = new THREE.CylinderGeometry(6.8, 7.6, 0.48, 24);
+      const wellGeom = new THREE.CylinderGeometry(2.2, 2.55, 1.55, 16);
+      const wellRimGeom = new THREE.TorusGeometry(2.25, 0.24, 10, 24);
+      const wellWaterGeom = new THREE.CircleGeometry(1.9, 24);
+      const wellGlowRingGeom = new THREE.TorusGeometry(4.6, 0.12, 8, 36);
+      const wellWaterMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+      this.worldDisposables.geoms.push(daisGeom, wellGeom, wellRimGeom, wellWaterGeom, wellGlowRingGeom);
+      this.worldDisposables.mats.push(daisMat, wellWaterMat);
 
-      const dais = new THREE.Mesh(daisGeom, trimMat);
+      const dais = new THREE.Mesh(daisGeom, daisMat);
       dais.position.set(-21.5, 0.22, 0.5);
       dais.receiveShadow = true;
-      this.addInkWireframe(dais, pal.secondaryAccent);
-      const well = new THREE.Mesh(wellGeom, trimMat);
+      this.addInkWireframe(dais, pal.secondaryAccent, 14);
+
+      // Stepped Ossuary Stone Staircases flanking North & South of the Dais (Choice 1 landmark)
+      const stepGeom = new THREE.BoxGeometry(3.6, 0.26, 0.9);
+      this.worldDisposables.geoms.push(stepGeom);
+      for (const dirZ of [-1, 1]) {
+        for (let s = 0; s < 3; s += 1) {
+          const step = new THREE.Mesh(stepGeom, trimMat);
+          step.position.set(-21.5, 0.14 + s * 0.16, 0.5 + dirZ * (7.9 - s * 0.72));
+          this.addInkWireframe(step, pal.secondaryAccent, 14);
+          this.worldGroup.add(step);
+        }
+      }
+
+      const well = new THREE.Mesh(wellGeom, daisMat);
       well.position.set(-21.5, 0.98, 0.5);
       well.castShadow = true;
-      this.addInkWireframe(well);
+      this.addInkWireframe(well, pal.wireAccent, 14);
+
+      const wellRim = new THREE.Mesh(wellRimGeom, trimMat);
+      wellRim.rotation.x = Math.PI * 0.5;
+      wellRim.position.set(-21.5, 1.74, 0.5);
+      this.addInkWireframe(wellRim, pal.secondaryAccent, 14);
+
       const wellWater = new THREE.Mesh(wellWaterGeom, wellWaterMat);
       wellWater.rotation.x = -Math.PI * 0.5;
-      wellWater.position.set(-21.5, 1.72, 0.5);
-      this.worldGroup.add(dais, well, wellWater);
+      wellWater.position.set(-21.5, 1.78, 0.5);
+
+      const wellGlowRing = new THREE.Mesh(wellGlowRingGeom, wellWaterMat);
+      wellGlowRing.rotation.x = Math.PI * 0.5;
+      wellGlowRing.position.set(-21.5, 0.48, 0.5);
+
+      const wellLight = new THREE.PointLight(0x22d3ee, 16, 18, 1.45);
+      wellLight.position.set(-21.5, 2.8, 0.5);
+      this.worldGroup.add(dais, well, wellRim, wellWater, wellGlowRing, wellLight);
 
       // Lager Bot Forge Hearth (-31, 12.5)
       const forgeGeom = new THREE.BoxGeometry(2.8, 1.25, 2.0);
@@ -790,6 +915,60 @@ export class ToonWorld3D {
       [[-8.8, -13.2], [8.8, -13.2], [-8.8, 13.2], [8.8, 13.2]].forEach(([bx, bz], i) =>
         this.addBrazier(bx, bz, darkIronMat, 0xff922e, i),
       );
+
+      // East Belfry Ruined Stone Columns (30.5, -5.5) & (31.0, 10.5)
+      const colGeom = new THREE.CylinderGeometry(1.15, 1.38, 4.4, 12);
+      this.worldDisposables.geoms.push(colGeom);
+      for (const [cx, cz] of [[30.5, -5.5], [31.0, 10.5]]) {
+        const col = new THREE.Mesh(colGeom, trimMat);
+        col.position.set(cx, 2.2, cz);
+        col.castShadow = true;
+        this.addInkWireframe(col, pal.secondaryAccent, 14);
+        this.worldGroup.add(col);
+      }
+
+      // East Platform Iron Grates & Glowing Rune Conduits (Choice 1 East Wing)
+      const grateFrameGeom = new THREE.BoxGeometry(2.8, 0.16, 2.8);
+      const grateBarGeom = new THREE.BoxGeometry(2.4, 0.2, 0.16);
+      const grateMat = new THREE.MeshBasicMaterial({ color: 0x09090d });
+      this.worldDisposables.geoms.push(grateFrameGeom, grateBarGeom);
+      this.worldDisposables.mats.push(grateMat);
+      for (const [gx, gz] of [[18.5, -4.5], [22.5, 4.5], [17.0, 6.2]]) {
+        const gf = new THREE.Mesh(grateFrameGeom, grateMat);
+        gf.position.set(gx, 0.04, gz);
+        this.addInkWireframe(gf, pal.wireAccent, 12);
+        this.worldGroup.add(gf);
+        for (let b = -0.8; b <= 0.8; b += 0.4) {
+          const bar = new THREE.Mesh(grateBarGeom, darkIronMat);
+          bar.position.set(gx, 0.08, gz + b);
+          this.worldGroup.add(bar);
+        }
+      }
+
+      // Option B: Layered Zone Decals around Well, Forge Hearth, Risk Shrine & Extraction Arch
+      const decals: Array<{ x: number; z: number; r: number; c1: number; c2: number; spokes: number }> = [
+        { x: -21.5, z: 0.5, r: 9.2, c1: 0x22d3ee, c2: 0x7c3aed, spokes: 12 },
+        { x: -31.0, z: 12.5, r: 5.2, c1: 0xf97316, c2: 0xfacc15, spokes: 8 },
+        { x: FEED_KING_SHRINE.x, z: FEED_KING_SHRINE.z, r: 6.0, c1: 0xf43f5e, c2: 0xbe123c, spokes: 6 },
+        { x: 21.0, z: -17.5, r: 6.4, c1: 0xa855f7, c2: 0x22e5ff, spokes: 10 },
+      ];
+      for (const dc of decals) {
+        const dTex = createZoneDecalTexture(dc.c1, dc.c2, dc.spokes);
+        const dGeom = new THREE.CircleGeometry(dc.r, 24);
+        const dMat = new THREE.MeshBasicMaterial({
+          map: dTex,
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+        });
+        this.worldDisposables.texs.push(dTex);
+        this.worldDisposables.geoms.push(dGeom);
+        this.worldDisposables.mats.push(dMat);
+        const dMesh = new THREE.Mesh(dGeom, dMat);
+        dMesh.rotation.x = -Math.PI * 0.5;
+        dMesh.position.set(dc.x, 0.03, dc.z);
+        this.worldGroup.add(dMesh);
+      }
     }
 
     // Floating Embers & Static Spores
