@@ -1,6 +1,6 @@
 {
-  "name": "Crypt Extractor",
-  "description": "Dark-comic 2.5D song-synced Glitchverse extraction dungeon crawler with Glitch-Grid relic stash, 84 synergies, Risk Shrines, and Lager Bot's Relic Forge.",
+  "name": "Crypt Extractor: GlitchBorn",
+  "description": "4-Biome 3D Cel-Shaded Audio Roguelite with VCR/CRT Sanctuary Monitor, 6 Magic + 3 Physical Siphon skills, 10 Mythic Powers, persistent 6x5 Glitch-Grid Bag, and Lager Bot Forge.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

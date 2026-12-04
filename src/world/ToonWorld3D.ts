@@ -1,51 +1,92 @@
 import * as THREE from 'three';
-import { SpriteAtlas, SpriteKey } from '../core/SpriteAtlas';
+import floorStoneUrl from '../assets/art/arena_feed_king_floor_v2.jpg';
+import { SpriteKey } from '../core/SpriteAtlas';
+import { FEED_KING_SHRINE, getBiomeLayout } from '../data/levelLayouts';
+import { CharacterRig, createCharacterRig } from './CharacterRigs3D';
+import { CombatVfx3D, VfxRenderDescriptor } from './CombatVfx3D';
 
 export interface RenderUnit {
   id: number;
   x: number;
   z: number;
   spriteKey: SpriteKey;
-  scale: number;
-  flipX?: boolean;
-  hitFlash?: number;
-  bobPhase?: number;
+  facingYaw: number;
+  speedNorm: number;
+  attackAnim: number;
+  hitFlash: number;
+  slowActive: boolean;
 }
 
-export interface RenderVfx {
-  id: number;
-  x: number;
-  z: number;
-  spriteKey: SpriteKey;
-  scale: number;
-  angle: number;
-  alpha: number;
-}
-
-interface BrazierLight {
+interface BrazierGlow {
   light: THREE.PointLight;
   flame: THREE.Mesh;
   baseIntensity: number;
   phase: number;
 }
 
-function addInkOutline(
-  mesh: THREE.Mesh,
-  inkColor = 0x09090d,
-  thresholdAngle = 22,
-  disposables: { geoms: THREE.BufferGeometry[]; mats: THREE.Material[] },
-): void {
-  const edges = new THREE.EdgesGeometry(mesh.geometry, thresholdAngle);
-  const mat = new THREE.LineBasicMaterial({ color: inkColor });
-  disposables.geoms.push(edges);
-  disposables.mats.push(mat);
-  const line = new THREE.LineSegments(edges, mat);
-  line.scale.setScalar(1.003);
-  mesh.add(line);
+const INK_HEX = 0x09090d;
+
+interface BiomeThemePalette {
+  bgHex: number;
+  bgClimaxHex: number;
+  fogHex: number;
+  cliffHex: number;
+  trimHex: number;
+  wireAccent: number;
+  secondaryAccent: number;
+  floorTint: number;
+  waterColor: number;
 }
 
+const BIOME_PALETTES: Record<string, BiomeThemePalette> = {
+  track_01_feed_king: {
+    bgHex: 0x130e24,
+    bgClimaxHex: 0x2b0c36,
+    fogHex: 0x17102c,
+    cliffHex: 0x2f354d,
+    trimHex: 0x727e9c,
+    wireAccent: 0xb347ff,
+    secondaryAccent: 0x22e5ff,
+    floorTint: 0xd4daf0,
+    waterColor: 0x0b1122,
+  },
+  track_02_fateful: {
+    bgHex: 0x0d1624,
+    bgClimaxHex: 0x241028,
+    fogHex: 0x101c2e,
+    cliffHex: 0x2b394e,
+    trimHex: 0x6b829e,
+    wireAccent: 0x38bdf8,
+    secondaryAccent: 0xf43f5e,
+    floorTint: 0xc2d8ec,
+    waterColor: 0x0c1a2e,
+  },
+  track_03_cursery_rhymez: {
+    bgHex: 0x180f26,
+    bgClimaxHex: 0x2a1438,
+    fogHex: 0x1c122e,
+    cliffHex: 0x3c2c4a,
+    trimHex: 0x826c94,
+    wireAccent: 0xa855f7,
+    secondaryAccent: 0x84cc16,
+    floorTint: 0xd9cceb,
+    waterColor: 0x140d24,
+  },
+  track_04_steel_and_flesh: {
+    bgHex: 0x0d1a16,
+    bgClimaxHex: 0x2b1215,
+    fogHex: 0x10211b,
+    cliffHex: 0x263532,
+    trimHex: 0x5c756d,
+    wireAccent: 0x22c55e,
+    secondaryAccent: 0xf59e0b,
+    floorTint: 0xc5dfd6,
+    waterColor: 0x1c1208,
+  },
+};
+
 function createToonGradientMap(): THREE.DataTexture {
-  const bands = new Uint8Array([84, 84, 84, 255, 176, 176, 176, 255, 255, 255, 255, 255]);
+  const bands = new Uint8Array([95, 95, 95, 255, 185, 185, 185, 255, 255, 255, 255, 255]);
   const tex = new THREE.DataTexture(bands, 3, 1, THREE.RGBAFormat);
   tex.minFilter = THREE.NearestFilter;
   tex.magFilter = THREE.NearestFilter;
@@ -53,95 +94,126 @@ function createToonGradientMap(): THREE.DataTexture {
   return tex;
 }
 
-function createFlagstoneTextures(): { map: THREE.CanvasTexture; bump: THREE.CanvasTexture } {
-  const size = 256;
-  const diff = document.createElement('canvas');
-  diff.width = size;
-  diff.height = size;
-  const dctx = diff.getContext('2d')!;
+function createProceduralSurfaceTex(biomeId: string, repeatX = 1, repeatY = 1): THREE.CanvasTexture {
+  const size = 512;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
 
-  const bump = document.createElement('canvas');
-  bump.width = size;
-  bump.height = size;
-  const bctx = bump.getContext('2d')!;
+  const pal = BIOME_PALETTES[biomeId] ?? BIOME_PALETTES.track_01_feed_king;
+  ctx.fillStyle =
+    biomeId === 'track_02_fateful'
+      ? '#2d3b4d'
+      : biomeId === 'track_03_cursery_rhymez'
+        ? '#392c47'
+        : biomeId === 'track_04_steel_and_flesh'
+          ? '#263632'
+          : '#2f3649';
+  ctx.fillRect(0, 0, size, size);
 
-  dctx.fillStyle = '#3c4559';
-  dctx.fillRect(0, 0, size, size);
-  bctx.fillStyle = '#808080';
-  bctx.fillRect(0, 0, size, size);
-
-  const rowH = 32;
-  for (let row = 0; row < size / rowH; row += 1) {
-    const y = row * rowH;
-    const offset = (row % 2) * 32;
-    for (let x = -32; x < size + 32; x += 64) {
-      const bx = x + offset;
-      const alt = (row + Math.floor(x / 64)) % 2 === 0;
-      dctx.fillStyle = alt ? '#454f66' : '#3a4356';
-      dctx.fillRect(bx, y, 64, rowH);
-      dctx.strokeStyle = '#09090d';
-      dctx.lineWidth = 2.6;
-      dctx.strokeRect(bx + 1, y + 1, 62, rowH - 2);
-
-      bctx.fillStyle = alt ? '#9e9e9e' : '#7a7a7a';
-      bctx.fillRect(bx + 2, y + 2, 60, rowH - 4);
-      bctx.strokeStyle = '#141414';
-      bctx.lineWidth = 2.6;
-      bctx.strokeRect(bx + 1, y + 1, 62, rowH - 2);
+  const cell = 64;
+  for (let row = 0; row < 8; row += 1) {
+    const y = row * cell;
+    const off = biomeId === 'track_01_feed_king' ? (row % 2) * 32 : 0;
+    for (let x = -64; x < size + 64; x += cell) {
+      const bx = x + off;
+      const alt = (row + Math.floor(x / cell)) % 2 === 0;
+      if (biomeId === 'track_03_cursery_rhymez') {
+        ctx.fillStyle = alt ? '#473759' : '#2d2238';
+      } else if (biomeId === 'track_02_fateful') {
+        ctx.fillStyle = alt ? '#36475c' : '#2c3a4c';
+      } else if (biomeId === 'track_04_steel_and_flesh') {
+        ctx.fillStyle = alt ? '#314540' : '#23332f';
+      } else {
+        ctx.fillStyle = alt ? '#3b445c' : '#2e364a';
+      }
+      ctx.fillRect(bx + 2, y + 2, cell - 4, cell - 4);
+      ctx.strokeStyle = '#09090d';
+      ctx.lineWidth = 2.6;
+      ctx.strokeRect(bx + 1, y + 1, cell - 2, cell - 2);
     }
   }
 
-  const map = new THREE.CanvasTexture(diff);
-  map.wrapS = THREE.RepeatWrapping;
-  map.wrapT = THREE.RepeatWrapping;
-  map.repeat.set(0.11, 0.11);
-  map.colorSpace = THREE.SRGBColorSpace;
+  // Subtle painted surface detail matching biome
+  for (let i = 0; i < 30; i += 1) {
+    const mx = ((i * 149) % 470) + 20;
+    const my = ((i * 223) % 470) + 20;
+    ctx.strokeStyle = `#${pal.wireAccent.toString(16).padStart(6, '0')}26`;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(mx, my, 18, 18);
+  }
 
-  const bumpTex = new THREE.CanvasTexture(bump);
-  bumpTex.wrapS = THREE.RepeatWrapping;
-  bumpTex.wrapT = THREE.RepeatWrapping;
-  bumpTex.repeat.set(0.11, 0.11);
-
-  return { map, bump: bumpTex };
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
-/**
- * Cartoony Hades x Darkest Dungeon x GlitchBorn 3D WebGL World Engine
- * Renders sculpted beveled 3D islands, #09090D comic ink outlines, real cast shadows,
- * flickering PointLights, and billboarded painted character/enemy/VFX sprites in one scene.
- */
+function createLiquidTexture(accentHex: number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#0c1222';
+  ctx.fillRect(0, 0, 256, 256);
+  const hexStr = `#${accentHex.toString(16).padStart(6, '0')}`;
+  for (let i = 0; i < 32; i += 1) {
+    const x = (i * 57) % 236 + 10;
+    const y = (i * 83) % 240;
+    ctx.strokeStyle = i % 2 === 0 ? `${hexStr}55` : '#b347ff44';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.bezierCurveTo(x + 14, y + 12, x - 14, y + 26, x + 4, y + 40);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 6);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export class ToonWorld3D {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.OrthographicCamera(-20, 20, 15, -15, 0.5, 280);
+  private camera = new THREE.OrthographicCamera(-20, 20, 15, -15, 0.5, 320);
   private worldGroup = new THREE.Group();
-  private spriteGroup = new THREE.Group();
+  private entityGroup = new THREE.Group();
+  private vfxGroup = new THREE.Group();
 
-  private bgColor = new THREE.Color(0x07060f);
-  private bgClimax = new THREE.Color(0x1f0826);
-  private fog = new THREE.FogExp2(0x090716, 0.0055);
-  private fogClimax = new THREE.Color(0x280c30);
-  private keyLightColor = new THREE.Color(0xcbd5ff);
-  private keyClimaxColor = new THREE.Color(0xf472b6);
+  private bgColor = new THREE.Color(0x130e24);
+  private fog = new THREE.FogExp2(0x17102c, 0.0028);
   private tmpColor = new THREE.Color();
+  private activePalette: BiomeThemePalette = BIOME_PALETTES.track_01_feed_king;
+  private activeTrackId = 'track_01_feed_king';
 
+  private toonGrad!: THREE.DataTexture;
   private dirLight!: THREE.DirectionalLight;
-  private braziers: BrazierLight[] = [];
-  private portalRing!: THREE.Mesh;
-  private crtScreens: THREE.Mesh[] = [];
-  private emberPoints!: THREE.Points;
+  private riverTex: THREE.CanvasTexture | null = null;
+  private portalSwirl: THREE.Mesh | null = null;
+  private shrineCrystal: THREE.Mesh | null = null;
+  private shrineLight: THREE.PointLight | null = null;
+  private animatedSpinners: THREE.Mesh[] = [];
+  private braziers: BrazierGlow[] = [];
+  private emberPoints: THREE.Points | null = null;
 
-  private unitSprites = new Map<number, { sprite: THREE.Sprite; shadow: THREE.Mesh }>();
-  private vfxSprites = new Map<number, THREE.Sprite>();
-  private shadowGeom = new THREE.CircleGeometry(0.65, 16);
+  private rigs = new Map<number, { rig: CharacterRig; shadow: THREE.Mesh; scale: number }>();
+  private vfx3d: CombatVfx3D;
+
+  private shadowGeom = new THREE.CircleGeometry(0.68, 16);
   private shadowMat = new THREE.MeshBasicMaterial({
-    color: 0x050409,
+    color: 0x040308,
     transparent: true,
-    opacity: 0.52,
+    opacity: 0.48,
     depthWrite: false,
   });
 
-  private disposables = {
+  private worldDisposables = {
     geoms: [] as THREE.BufferGeometry[],
     mats: [] as THREE.Material[],
     texs: [] as THREE.Texture[],
@@ -160,318 +232,635 @@ export class ToonWorld3D {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.18;
 
     this.scene.background = this.bgColor;
     this.scene.fog = this.fog;
-    this.scene.add(this.worldGroup);
-    this.scene.add(this.spriteGroup);
+    this.scene.add(this.worldGroup, this.entityGroup, this.vfxGroup);
 
-    this.buildFeedKingAmphitheater();
+    this.toonGrad = createToonGradientMap();
+    this.vfx3d = new CombatVfx3D(this.vfxGroup);
+    this.loadBiome('track_01_feed_king');
   }
 
-  private buildFeedKingAmphitheater(): void {
-    const toonGrad = createToonGradientMap();
-    const { map, bump } = createFlagstoneTextures();
-    this.disposables.texs.push(toonGrad, map, bump);
+  private clearWorld(): void {
+    while (this.worldGroup.children.length > 0) {
+      this.worldGroup.remove(this.worldGroup.children[0]);
+    }
+    for (const g of this.worldDisposables.geoms) g.dispose();
+    for (const m of this.worldDisposables.mats) m.dispose();
+    for (const t of this.worldDisposables.texs) t.dispose();
+    this.worldDisposables = { geoms: [], mats: [], texs: [] };
+    this.braziers = [];
+    this.animatedSpinners = [];
+    this.portalSwirl = null;
+    this.shrineCrystal = null;
+    this.shrineLight = null;
+    this.emberPoints = null;
+    this.riverTex = null;
+  }
 
-    // 1. Real-Time 3D Lighting Rig
-    const hemi = new THREE.HemisphereLight(0x8ea0cc, 0x161124, 0.92);
-    this.worldGroup.add(hemi);
+  private addInkWireframe(mesh: THREE.Mesh, accentHex?: number, threshold = 18): void {
+    const edges = new THREE.EdgesGeometry(mesh.geometry, threshold);
+    const inkMat = new THREE.LineBasicMaterial({ color: INK_HEX });
+    this.worldDisposables.geoms.push(edges);
+    this.worldDisposables.mats.push(inkMat);
+    const lines = new THREE.LineSegments(edges, inkMat);
+    lines.scale.setScalar(1.003);
+    mesh.add(lines);
 
-    this.dirLight = new THREE.DirectionalLight(0xcbd5ff, 1.45);
-    this.dirLight.position.set(-28, 52, -24);
-    this.dirLight.castShadow = true;
-    this.dirLight.shadow.mapSize.width = 1024;
-    this.dirLight.shadow.mapSize.height = 1024;
-    this.dirLight.shadow.camera.near = 5;
-    this.dirLight.shadow.camera.far = 140;
-    this.dirLight.shadow.camera.left = -45;
-    this.dirLight.shadow.camera.right = 45;
-    this.dirLight.shadow.camera.top = 38;
-    this.dirLight.shadow.camera.bottom = -38;
-    this.dirLight.shadow.bias = -0.0008;
-    this.worldGroup.add(this.dirLight);
+    if (accentHex !== undefined) {
+      const aMat = new THREE.LineBasicMaterial({
+        color: accentHex,
+        transparent: true,
+        opacity: 0.42,
+      });
+      this.worldDisposables.mats.push(aMat);
+      const aLines = new THREE.LineSegments(edges, aMat);
+      aLines.scale.setScalar(1.006);
+      mesh.add(aLines);
+    }
+  }
 
-    // 2. Abyss Void Plane Below Cliff
-    const abyssMat = new THREE.MeshToonMaterial({
-      color: 0x090714,
-      emissive: 0x4c1d95,
-      emissiveIntensity: 0.16,
-      gradientMap: toonGrad,
-    });
-    const abyssGeom = new THREE.PlaneGeometry(220, 220);
-    this.disposables.geoms.push(abyssGeom);
-    this.disposables.mats.push(abyssMat);
-    const abyss = new THREE.Mesh(abyssGeom, abyssMat);
-    abyss.rotation.x = -Math.PI * 0.5;
-    abyss.position.y = -5.5;
-    this.worldGroup.add(abyss);
-
-    // 3. Sculpted Octagonal Clifftop Island with Smooth 3D Bevel
-    const floorMat = new THREE.MeshToonMaterial({
-      map,
-      bumpMap: bump,
-      bumpScale: 0.25,
-      gradientMap: toonGrad,
-    });
-    const cliffMat = new THREE.MeshToonMaterial({
-      color: 0x222738,
-      gradientMap: toonGrad,
-    });
-    this.disposables.mats.push(floorMat, cliffMat);
-
-    const pts: Array<[number, number]> = [
-      [-14, -24],
-      [14, -24],
-      [28, -14],
-      [30, 0],
-      [28, 15],
-      [15, 25],
-      [-15, 25],
-      [-28, 15],
-      [-30, 0],
-      [-28, -14],
-    ];
+  private addIslandPolygon(
+    pts: Array<[number, number]>,
+    topMat: THREE.Material,
+    cliffMat: THREE.Material,
+    wireAccent: number,
+  ): void {
     const shape = new THREE.Shape();
     shape.moveTo(pts[0][0], -pts[0][1]);
     for (let i = 1; i < pts.length; i += 1) shape.lineTo(pts[i][0], -pts[i][1]);
     shape.closePath();
 
-    const islandGeom = new THREE.ExtrudeGeometry(shape, {
-      depth: 4.5,
+    const bevel = 0.65;
+    const geom = new THREE.ExtrudeGeometry(shape, {
+      depth: 5.5,
       bevelEnabled: true,
-      bevelThickness: 0.85,
+      bevelThickness: bevel,
       bevelSize: 0.85,
       bevelSegments: 2,
     });
-    islandGeom.rotateX(Math.PI * 0.5);
-    this.disposables.geoms.push(islandGeom);
+    geom.rotateX(Math.PI * 0.5);
+    this.worldDisposables.geoms.push(geom);
 
-    const island = new THREE.Mesh(islandGeom, [floorMat, cliffMat]);
-    island.receiveShadow = true;
-    this.worldGroup.add(island);
+    const mesh = new THREE.Mesh(geom, [topMat, cliffMat]);
+    mesh.position.y = -bevel;
+    mesh.receiveShadow = true;
+    mesh.castShadow = true;
+    this.addInkWireframe(mesh, wireAccent, 18);
+    this.worldGroup.add(mesh);
+  }
 
-    // Bold #09090D comic ink outline around cliff edge
-    const rimPts = pts.map(([x, z]) => new THREE.Vector3(x, 0.08, z));
-    rimPts.push(new THREE.Vector3(pts[0][0], 0.08, pts[0][1]));
-    const rimGeom = new THREE.BufferGeometry().setFromPoints(rimPts);
-    const rimMat = new THREE.LineBasicMaterial({ color: 0xb347ff, transparent: true, opacity: 0.55 });
-    this.disposables.geoms.push(rimGeom);
-    this.disposables.mats.push(rimMat);
-    this.worldGroup.add(new THREE.Line(rimGeom, rimMat));
+  private buildBridge(
+    centerZ: number,
+    deckMat: THREE.Material,
+    trimMat: THREE.Material,
+    wireAccent: number,
+  ): void {
+    const g = new THREE.Group();
+    g.position.set(0, 0, centerZ);
 
-    // 4. Central Sunken Ossuary Altar Hub (360-degree kiting obstacle)
-    const stoneMat = new THREE.MeshToonMaterial({ color: 0x3f475e, gradientMap: toonGrad });
-    const runeVioletMat = new THREE.MeshToonMaterial({
-      color: 0xb347ff,
-      emissive: 0x9333ea,
-      emissiveIntensity: 0.9,
-      gradientMap: toonGrad,
-    });
-    const flameMat = new THREE.MeshBasicMaterial({ color: 0xff9f2b });
-    this.disposables.mats.push(stoneMat, runeVioletMat, flameMat);
+    // Wide Beveled Stone Deck
+    const deckGeom = new THREE.BoxGeometry(16.2, 0.85, 5.6);
+    const deck = new THREE.Mesh(deckGeom, deckMat);
+    deck.position.y = 0.05;
+    deck.receiveShadow = true;
+    deck.castShadow = true;
+    this.addInkWireframe(deck, wireAccent);
+    this.worldDisposables.geoms.push(deckGeom);
+    g.add(deck);
 
-    const wellGeom = new THREE.CylinderGeometry(3.4, 3.8, 1.8, 10);
-    this.disposables.geoms.push(wellGeom);
-    const well = new THREE.Mesh(wellGeom, stoneMat);
-    well.position.set(0, 0.9, 0);
-    well.castShadow = true;
-    well.receiveShadow = true;
-    addInkOutline(well, 0x09090d, 22, this.disposables);
-    this.worldGroup.add(well);
-
-    const ringGeom = new THREE.TorusGeometry(4.6, 0.16, 8, 28);
-    this.disposables.geoms.push(ringGeom);
-    const centerRing = new THREE.Mesh(ringGeom, runeVioletMat);
-    centerRing.rotation.x = Math.PI * 0.5;
-    centerRing.position.set(0, 0.08, 0);
-    this.worldGroup.add(centerRing);
-
-    // 5. Four Corner Ritual Braziers with Real-Time Flickering PointLights
-    const brazierSpots: Array<[number, number]> = [
-      [-12, -10],
-      [12, -10],
-      [-12, 11],
-      [12, 11],
-    ];
-    const bowlGeom = new THREE.CylinderGeometry(0.85, 0.55, 1.5, 8);
-    const flameGeom = new THREE.OctahedronGeometry(0.58, 0);
-    this.disposables.geoms.push(bowlGeom, flameGeom);
-
-    brazierSpots.forEach(([bx, bz], i) => {
-      const bowl = new THREE.Mesh(bowlGeom, stoneMat);
-      bowl.position.set(bx, 0.75, bz);
-      bowl.castShadow = true;
-      bowl.receiveShadow = true;
-      addInkOutline(bowl, 0x09090d, 22, this.disposables);
-      this.worldGroup.add(bowl);
-
-      const flame = new THREE.Mesh(flameGeom, flameMat);
-      flame.position.set(bx, 1.85, bz);
-      this.worldGroup.add(flame);
-
-      const light = new THREE.PointLight(0xff8a2b, 20, 22, 1.6);
-      light.position.set(bx, 2.5, bz);
-      this.worldGroup.add(light);
-      this.braziers.push({ light, flame, baseIntensity: 20, phase: i * 1.7 });
-    });
-
-    // 6. Northern Gothic Extraction Portal Archway
-    const pillarGeom = new THREE.CylinderGeometry(0.85, 1.05, 5.2, 8);
-    const lintelGeom = new THREE.BoxGeometry(8.8, 1.25, 2.0);
-    const portalGeom = new THREE.TorusGeometry(2.7, 0.22, 8, 24);
-    this.disposables.geoms.push(pillarGeom, lintelGeom, portalGeom);
-
-    const archGroup = new THREE.Group();
-    archGroup.position.set(0, 0, -21.5);
-    const pL = new THREE.Mesh(pillarGeom, stoneMat);
-    pL.position.set(-3.4, 2.6, 0);
-    pL.castShadow = true;
-    addInkOutline(pL, 0x09090d, 22, this.disposables);
-    const pR = new THREE.Mesh(pillarGeom, stoneMat);
-    pR.position.set(3.4, 2.6, 0);
-    pR.castShadow = true;
-    addInkOutline(pR, 0x09090d, 22, this.disposables);
-    const lintel = new THREE.Mesh(lintelGeom, stoneMat);
-    lintel.position.set(0, 5.4, 0);
-    lintel.castShadow = true;
-    addInkOutline(lintel, 0x09090d, 22, this.disposables);
-    this.portalRing = new THREE.Mesh(portalGeom, runeVioletMat);
-    this.portalRing.position.set(0, 2.75, 0.2);
-    archGroup.add(pL, pR, lintel, this.portalRing);
-    this.worldGroup.add(archGroup);
-
-    const portalLight = new THREE.PointLight(0xb347ff, 26, 26, 1.6);
-    portalLight.position.set(0, 3.5, -20);
-    this.worldGroup.add(portalLight);
-    this.braziers.push({ light: portalLight, flame: this.portalRing, baseIntensity: 26, phase: 0 });
-
-    // 7. Towering 3D CRT Monitor Monoliths around Chasm Rim (Feed King Theme!)
-    const crtBoxGeom = new THREE.BoxGeometry(6.0, 6.8, 4.0);
-    const crtScreenGeom = new THREE.PlaneGeometry(4.6, 3.6);
-    const crtScreenMat = new THREE.MeshBasicMaterial({ color: 0x22e5ff });
-    this.disposables.geoms.push(crtBoxGeom, crtScreenGeom);
-    this.disposables.mats.push(crtScreenMat);
-
-    const crtSpots: Array<[number, number, number]> = [
-      [-35, -14, 0.45],
-      [35, -14, -0.45],
-      [-37, 10, 0.28],
-      [37, 10, -0.28],
-    ];
-    for (const [cx, cz, rot] of crtSpots) {
-      const grp = new THREE.Group();
-      grp.position.set(cx, -1.0, cz);
-      grp.rotation.y = rot;
-      const body = new THREE.Mesh(crtBoxGeom, cliffMat);
-      body.position.y = 3.4;
-      addInkOutline(body, 0x09090d, 22, this.disposables);
-      const screen = new THREE.Mesh(crtScreenGeom, crtScreenMat);
-      screen.position.set(0, 4.2, 2.05);
-      grp.add(body, screen);
-      this.worldGroup.add(grp);
-      this.crtScreens.push(screen);
+    // Arched Stone Ribs Underneath Deck
+    const archRibGeom = new THREE.TorusGeometry(4.2, 0.45, 6, 16, Math.PI);
+    this.worldDisposables.geoms.push(archRibGeom);
+    for (const rz of [-2.4, 2.4]) {
+      const rib = new THREE.Mesh(archRibGeom, trimMat);
+      rib.position.set(0, -3.2, rz);
+      this.addInkWireframe(rib, undefined, 25);
+      g.add(rib);
     }
 
-    // 8. Rising Glitch Embers Particle Curtain
-    const count = 90;
+    // Solid North & South Parapet Walls + 4 Gate Posts
+    const paraGeom = new THREE.BoxGeometry(15.6, 0.9, 0.65);
+    const postGeom = new THREE.BoxGeometry(1.15, 1.55, 1.15);
+    this.worldDisposables.geoms.push(paraGeom, postGeom);
+    for (const sz of [-2.55, 2.55]) {
+      const para = new THREE.Mesh(paraGeom, trimMat);
+      para.position.set(0, 0.58, sz);
+      para.castShadow = true;
+      this.addInkWireframe(para, wireAccent);
+      g.add(para);
+    }
+    for (const px of [-7.4, 7.4]) {
+      for (const pz of [-2.55, 2.55]) {
+        const post = new THREE.Mesh(postGeom, trimMat);
+        post.position.set(px, 0.82, pz);
+        post.castShadow = true;
+        this.addInkWireframe(post, wireAccent);
+        g.add(post);
+      }
+    }
+
+    this.worldGroup.add(g);
+  }
+
+  private buildBackgroundHorizon(pal: BiomeThemePalette, biomeId: string): void {
+    // Clearly visible backlit atmospheric chasm & perimeter horizon silhouettes (cathedral spires / cliff monoliths / towers)
+    const horizonMat = new THREE.MeshToonMaterial({
+      color: pal.cliffHex,
+      emissive: pal.wireAccent,
+      emissiveIntensity: 0.14,
+      gradientMap: this.toonGrad,
+    });
+    this.worldDisposables.mats.push(horizonMat);
+
+    const mesaGeom = new THREE.CylinderGeometry(5.5, 7.5, 18, 7);
+    const spireGeom = new THREE.ConeGeometry(2.8, 12, 6);
+    this.worldDisposables.geoms.push(mesaGeom, spireGeom);
+
+    for (let i = 0; i < 16; i += 1) {
+      const ang = (i / 16) * Math.PI * 2;
+      const rad = i % 2 === 0 ? 52 : 58;
+      const hx = Math.cos(ang) * rad;
+      const hz = Math.sin(ang) * (rad * 0.72);
+
+      const mesa = new THREE.Mesh(mesaGeom, horizonMat);
+      mesa.position.set(hx, -6.5 + (i % 3) * 1.4, hz);
+      mesa.rotation.y = ang;
+      this.addInkWireframe(mesa, pal.secondaryAccent, 24);
+      this.worldGroup.add(mesa);
+
+      if (biomeId !== 'track_02_fateful' && i % 2 === 0) {
+        const spire = new THREE.Mesh(spireGeom, horizonMat);
+        spire.position.set(hx, 6.2 + (i % 3) * 1.6, hz);
+        this.addInkWireframe(spire, pal.wireAccent, 24);
+        this.worldGroup.add(spire);
+      }
+    }
+
+    // Backlit glowing chasm depth floor (not pure pitch black!)
+    const abyssGeom = new THREE.PlaneGeometry(320, 320);
+    const abyssMat = new THREE.MeshBasicMaterial({ color: pal.bgHex });
+    this.worldDisposables.geoms.push(abyssGeom);
+    this.worldDisposables.mats.push(abyssMat);
+    const abyss = new THREE.Mesh(abyssGeom, abyssMat);
+    abyss.rotation.x = -Math.PI * 0.5;
+    abyss.position.y = -7.5;
+    this.worldGroup.add(abyss);
+  }
+
+  private placeRiskShrineAndArch(
+    shrineX: number,
+    shrineZ: number,
+    archX: number,
+    archZ: number,
+    trimMat: THREE.Material,
+    darkIronMat: THREE.Material,
+    pal: BiomeThemePalette,
+  ): void {
+    // 1. Blood-Obsidian Risk Shrine
+    const pedGeom = new THREE.CylinderGeometry(1.55, 2.0, 1.45, 6);
+    const crystalGeom = new THREE.OctahedronGeometry(0.85, 0);
+    const ringGeom = new THREE.TorusGeometry(3.8, 0.12, 8, 28);
+    const shrineMat = new THREE.MeshToonMaterial({
+      color: 0xf43f5e,
+      emissive: 0xbe123c,
+      emissiveIntensity: 0.95,
+      gradientMap: this.toonGrad,
+    });
+    const ringMat = new THREE.MeshBasicMaterial({ color: pal.wireAccent });
+    this.worldDisposables.geoms.push(pedGeom, crystalGeom, ringGeom);
+    this.worldDisposables.mats.push(shrineMat, ringMat);
+
+    const ped = new THREE.Mesh(pedGeom, darkIronMat);
+    ped.position.set(shrineX, 0.72, shrineZ);
+    ped.castShadow = true;
+    this.addInkWireframe(ped, pal.secondaryAccent);
+    this.shrineCrystal = new THREE.Mesh(crystalGeom, shrineMat);
+    this.shrineCrystal.position.set(shrineX, 2.65, shrineZ);
+    this.addInkWireframe(this.shrineCrystal);
+    const ring = new THREE.Mesh(ringGeom, ringMat);
+    ring.rotation.x = Math.PI * 0.5;
+    ring.position.set(shrineX, 0.08, shrineZ);
+    this.shrineLight = new THREE.PointLight(0xf43f5e, 24, 24, 1.45);
+    this.shrineLight.position.set(shrineX, 3.0, shrineZ);
+    this.worldGroup.add(ped, this.shrineCrystal, ring, this.shrineLight);
+
+    // 2. Extraction Rift Archway
+    const archGroup = new THREE.Group();
+    archGroup.position.set(archX, 0, archZ);
+    const pGeom = new THREE.BoxGeometry(1.2, 5.4, 1.3);
+    const topGeom = new THREE.BoxGeometry(7.0, 1.2, 1.5);
+    const swirlGeom = new THREE.TorusGeometry(2.35, 0.2, 8, 24);
+    const discGeom = new THREE.CircleGeometry(2.25, 20);
+    const portalMat = new THREE.MeshBasicMaterial({
+      color: pal.wireAccent,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+    });
+    this.worldDisposables.geoms.push(pGeom, topGeom, swirlGeom, discGeom);
+    this.worldDisposables.mats.push(portalMat);
+
+    const pL = new THREE.Mesh(pGeom, trimMat);
+    pL.position.set(-2.7, 2.7, 0);
+    this.addInkWireframe(pL, pal.secondaryAccent);
+    const pR = new THREE.Mesh(pGeom, trimMat);
+    pR.position.set(2.7, 2.7, 0);
+    this.addInkWireframe(pR, pal.secondaryAccent);
+    const top = new THREE.Mesh(topGeom, darkIronMat);
+    top.position.set(0, 5.6, 0);
+    this.addInkWireframe(top, pal.wireAccent);
+    const disc = new THREE.Mesh(discGeom, portalMat);
+    disc.position.set(0, 2.7, 0);
+    this.portalSwirl = new THREE.Mesh(swirlGeom, portalMat);
+    this.portalSwirl.position.set(0, 2.7, 0.12);
+    const portalLight = new THREE.PointLight(pal.wireAccent, 28, 28, 1.45);
+    portalLight.position.set(0, 3.4, 1.2);
+    archGroup.add(pL, pR, top, disc, this.portalSwirl, portalLight);
+    this.worldGroup.add(archGroup);
+  }
+
+  private addBrazier(bx: number, bz: number, darkIronMat: THREE.Material, colorHex = 0xff922e, i = 0): void {
+    const bowlGeom = new THREE.CylinderGeometry(0.85, 0.55, 1.5, 8);
+    const flameGeom = new THREE.ConeGeometry(0.5, 1.25, 6);
+    const flameMat = new THREE.MeshBasicMaterial({ color: colorHex });
+    this.worldDisposables.geoms.push(bowlGeom, flameGeom);
+    this.worldDisposables.mats.push(flameMat);
+
+    const bowl = new THREE.Mesh(bowlGeom, darkIronMat);
+    bowl.position.set(bx, 0.75, bz);
+    bowl.castShadow = true;
+    this.addInkWireframe(bowl);
+    const flame = new THREE.Mesh(flameGeom, flameMat);
+    flame.position.set(bx, 1.95, bz);
+    const light = new THREE.PointLight(colorHex, 24, 26, 1.45);
+    light.position.set(bx, 2.7, bz);
+    this.worldGroup.add(bowl, flame, light);
+    this.braziers.push({ light, flame, baseIntensity: 24, phase: i * 1.4 });
+  }
+
+  public loadBiome(trackId: string): void {
+    this.clearWorld();
+    this.activeTrackId = trackId;
+    const pal = BIOME_PALETTES[trackId] ?? BIOME_PALETTES.track_01_feed_king;
+    this.activePalette = pal;
+    this.bgColor.setHex(pal.bgHex);
+    this.fog.color.setHex(pal.fogHex);
+
+    const layout = getBiomeLayout(trackId);
+    const loader = new THREE.TextureLoader();
+    const blendedStoneTex = loader.load(floorStoneUrl);
+    blendedStoneTex.wrapS = THREE.RepeatWrapping;
+    blendedStoneTex.wrapT = THREE.RepeatWrapping;
+    blendedStoneTex.repeat.set(0.08, 0.08);
+    blendedStoneTex.colorSpace = THREE.SRGBColorSpace;
+
+    const procFloorTex = createProceduralSurfaceTex(trackId, 0.1, 0.1);
+    const bridgeTex = createProceduralSurfaceTex(trackId, 2.6, 1.0);
+    const trimTex = createProceduralSurfaceTex(trackId, 2.0, 2.0);
+    this.riverTex = createLiquidTexture(pal.secondaryAccent);
+    this.worldDisposables.texs.push(blendedStoneTex, procFloorTex, bridgeTex, trimTex, this.riverTex);
+
+    // Stronger, Crisp 3D Scene Illumination
+    const hemi = new THREE.HemisphereLight(0xd4e2ff, 0x2c2246, 1.65);
+    this.worldGroup.add(hemi);
+    this.dirLight = new THREE.DirectionalLight(0xf0f4ff, 1.85);
+    this.dirLight.position.set(-34, 62, -26);
+    this.dirLight.castShadow = true;
+    this.dirLight.shadow.mapSize.width = 1024;
+    this.dirLight.shadow.mapSize.height = 1024;
+    this.dirLight.shadow.camera.near = 5;
+    this.dirLight.shadow.camera.far = 160;
+    this.dirLight.shadow.camera.left = -52;
+    this.dirLight.shadow.camera.right = 52;
+    this.dirLight.shadow.camera.top = 42;
+    this.dirLight.shadow.camera.bottom = -42;
+    this.dirLight.shadow.bias = -0.0008;
+    this.worldGroup.add(this.dirLight);
+
+    const groundMat = new THREE.MeshStandardMaterial({
+      map: trackId === 'track_01_feed_king' ? blendedStoneTex : procFloorTex,
+      bumpMap: procFloorTex,
+      bumpScale: 0.28,
+      color: pal.floorTint,
+      roughness: 0.84,
+      metalness: 0.1,
+    });
+    const cliffMat = new THREE.MeshToonMaterial({
+      color: pal.cliffHex,
+      gradientMap: this.toonGrad,
+    });
+    const bridgeMat = new THREE.MeshToonMaterial({
+      map: bridgeTex,
+      color: 0xaab8d6,
+      gradientMap: this.toonGrad,
+    });
+    const trimMat = new THREE.MeshToonMaterial({
+      map: trimTex,
+      color: pal.trimHex,
+      gradientMap: this.toonGrad,
+    });
+    const darkIronMat = new THREE.MeshToonMaterial({
+      color: 0x332e48,
+      gradientMap: this.toonGrad,
+    });
+    this.worldDisposables.mats.push(groundMat, cliffMat, bridgeMat, trimMat, darkIronMat);
+
+    this.buildBackgroundHorizon(pal, trackId);
+
+    if (trackId === 'track_02_fateful') {
+      // BIOME 2: FRACTURED MIDNIGHT TRAUMA WARD
+      const wardPts: Array<[number, number]> = [
+        [-35, -20],
+        [35, -20],
+        [36.5, -8],
+        [35, 19.8],
+        [14, 21],
+        [-14, 21],
+        [-35, 19.8],
+        [-36.5, -6],
+      ];
+      this.addIslandPolygon(wardPts, groundMat, cliffMat, pal.wireAccent);
+
+      // Partition Walls from layout
+      for (const r of layout.rectColliders) {
+        const w = r.xMax - r.xMin;
+        const d = r.zMax - r.zMin;
+        const wallGeom = new THREE.BoxGeometry(w, 4.2, d);
+        this.worldDisposables.geoms.push(wallGeom);
+        const wall = new THREE.Mesh(wallGeom, trimMat);
+        wall.position.set((r.xMin + r.xMax) * 0.5, 2.1, (r.zMin + r.zMax) * 0.5);
+        wall.castShadow = true;
+        this.addInkWireframe(wall, pal.wireAccent);
+        this.worldGroup.add(wall);
+      }
+      // Octagonal Nurses Station Desk (0, 0)
+      const deskGeom = new THREE.CylinderGeometry(4.0, 4.2, 1.6, 8);
+      this.worldDisposables.geoms.push(deskGeom);
+      const desk = new THREE.Mesh(deskGeom, trimMat);
+      desk.position.set(0, 0.8, 0);
+      this.addInkWireframe(desk, pal.wireAccent);
+      this.worldGroup.add(desk);
+      // Glowing Cyan Sunken MRI Crater (-18.5, -9.5)
+      const mriGeom = new THREE.TorusGeometry(3.4, 0.35, 8, 24);
+      const mriMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+      this.worldDisposables.geoms.push(mriGeom);
+      this.worldDisposables.mats.push(mriMat);
+      const mri = new THREE.Mesh(mriGeom, mriMat);
+      mri.rotation.x = Math.PI * 0.5;
+      mri.position.set(-18.5, 0.1, -9.5);
+      this.worldGroup.add(mri);
+
+      this.placeRiskShrineAndArch(layout.shrine.x, layout.shrine.z, 0, -19.2, trimMat, darkIronMat, pal);
+      [[-10, -6.5], [-10, 6.5], [10, -6.5], [10, 6.5]].forEach(([bx, bz], i) =>
+        this.addBrazier(bx, bz, darkIronMat, 0x38bdf8, i),
+      );
+    } else if (trackId === 'track_03_cursery_rhymez') {
+      // BIOME 3: POSSESSED DOLLHOUSE & NURSERY
+      const dhPts: Array<[number, number]> = [
+        [-36, -19],
+        [-5, -19],
+        [-4, -10.5],
+        [4, -10.5],
+        [5, -19],
+        [36, -19],
+        [36, 19],
+        [5, 19],
+        [4, 10.5],
+        [-4, 10.5],
+        [-5, 19],
+        [-36, 19],
+      ];
+      this.addIslandPolygon(dhPts, groundMat, cliffMat, pal.wireAccent);
+
+      // Music-Box Crib Dais (-16, -6) + Spinning Clockwork Gear Crater (16, -4)
+      const cribGeom = new THREE.CylinderGeometry(3.2, 3.6, 1.5, 10);
+      const gearGeom = new THREE.TorusGeometry(3.6, 0.45, 6, 12);
+      const gearMat = new THREE.MeshToonMaterial({ color: 0x84cc16, gradientMap: this.toonGrad });
+      this.worldDisposables.geoms.push(cribGeom, gearGeom);
+      this.worldDisposables.mats.push(gearMat);
+      const crib = new THREE.Mesh(cribGeom, trimMat);
+      crib.position.set(-16, 0.75, -6);
+      this.addInkWireframe(crib, pal.wireAccent);
+      const gear = new THREE.Mesh(gearGeom, gearMat);
+      gear.rotation.x = Math.PI * 0.5;
+      gear.position.set(16, 0.25, -4);
+      this.animatedSpinners.push(gear);
+      this.worldGroup.add(crib, gear);
+
+      for (const r of layout.rectColliders) {
+        const blkGeom = new THREE.BoxGeometry(r.xMax - r.xMin, 3.4, r.zMax - r.zMin);
+        this.worldDisposables.geoms.push(blkGeom);
+        const blk = new THREE.Mesh(blkGeom, trimMat);
+        blk.position.set((r.xMin + r.xMax) * 0.5, 1.7, (r.zMin + r.zMax) * 0.5);
+        this.addInkWireframe(blk, pal.secondaryAccent);
+        this.worldGroup.add(blk);
+      }
+
+      this.placeRiskShrineAndArch(layout.shrine.x, layout.shrine.z, 0, -10.0, trimMat, darkIronMat, pal);
+      [[-7.5, -10], [7.5, -10], [-7.5, 10], [7.5, 10]].forEach(([bx, bz], i) =>
+        this.addBrazier(bx, bz, darkIronMat, 0xa855f7, i),
+      );
+    } else if (trackId === 'track_04_steel_and_flesh') {
+      // BIOME 4: CYBER-FORGE & BROADCAST VOICE SPIRE
+      const westPts: Array<[number, number]> = [
+        [-38, -20],
+        [-7.2, -20],
+        [-7.2, 20],
+        [-38, 20],
+      ];
+      const eastPts: Array<[number, number]> = [
+        [7.2, -20],
+        [38, -20],
+        [38, 20],
+        [7.2, 20],
+      ];
+      this.addIslandPolygon(westPts, groundMat, cliffMat, pal.wireAccent);
+      this.addIslandPolygon(eastPts, groundMat, cliffMat, pal.secondaryAccent);
+
+      // Glowing Dragon-Core Reactor Chasm & Twin Steel Catwalks
+      const coreRiverGeom = new THREE.PlaneGeometry(18, 92);
+      const coreRiverMat = new THREE.MeshBasicMaterial({ map: this.riverTex, color: 0xf59e0b });
+      const ringGeom = new THREE.TorusGeometry(5.2, 0.35, 8, 24);
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
+      this.worldDisposables.geoms.push(coreRiverGeom, ringGeom);
+      this.worldDisposables.mats.push(coreRiverMat, ringMat);
+      const pit = new THREE.Mesh(coreRiverGeom, coreRiverMat);
+      pit.rotation.x = -Math.PI * 0.5;
+      pit.position.y = -1.2;
+      const coreRing = new THREE.Mesh(ringGeom, ringMat);
+      coreRing.rotation.x = Math.PI * 0.5;
+      coreRing.position.set(0, 0.1, 0);
+      this.worldGroup.add(pit, coreRing);
+
+      this.buildBridge(-11.5, bridgeMat, trimMat, pal.wireAccent);
+      this.buildBridge(11.5, bridgeMat, trimMat, pal.wireAccent);
+      for (const r of layout.rectColliders) {
+        const srvGeom = new THREE.BoxGeometry(r.xMax - r.xMin, 4.8, r.zMax - r.zMin);
+        this.worldDisposables.geoms.push(srvGeom);
+        const srv = new THREE.Mesh(srvGeom, darkIronMat);
+        srv.position.set((r.xMin + r.xMax) * 0.5, 2.4, (r.zMin + r.zMax) * 0.5);
+        this.addInkWireframe(srv, pal.wireAccent);
+        this.worldGroup.add(srv);
+      }
+
+      this.placeRiskShrineAndArch(layout.shrine.x, layout.shrine.z, 26, -18.5, trimMat, darkIronMat, pal);
+      [[-9.5, -14], [9.5, -14], [-9.5, 14], [9.5, 14]].forEach(([bx, bz], i) =>
+        this.addBrazier(bx, bz, darkIronMat, 0x22c55e, i),
+      );
+    } else {
+      // BIOME 1: EXPANDED FEED KING SUNKEN OSSUARY & BLACK-WATER CAUSEWAY (~82 x 48)
+      const westPts: Array<[number, number]> = [
+        [-36.5, -18.5],
+        [-6.6, -18.5],
+        [-5.4, -10.5],
+        [-4.2, 0.0],
+        [-5.4, 10.5],
+        [-6.6, 18.5],
+        [-35.0, 18.5],
+        [-38.5, 8.0],
+        [-38.2, -7.5],
+      ];
+      this.addIslandPolygon(westPts, groundMat, cliffMat, pal.secondaryAccent);
+
+      const eastPts: Array<[number, number]> = [
+        [5.2, -20.5],
+        [34.5, -20.5],
+        [37.2, -9.0],
+        [36.8, 7.5],
+        [33.5, 18.0],
+        [5.2, 18.0],
+        [4.8, 10.5],
+        [6.2, 0.0],
+        [4.8, -10.5],
+      ];
+      this.addIslandPolygon(eastPts, groundMat, cliffMat, pal.wireAccent);
+
+      // Flowing Black-Water River
+      const riverGeom = new THREE.PlaneGeometry(17.5, 96);
+      const riverMat = new THREE.MeshBasicMaterial({ map: this.riverTex });
+      this.worldDisposables.geoms.push(riverGeom);
+      this.worldDisposables.mats.push(riverMat);
+      const river = new THREE.Mesh(riverGeom, riverMat);
+      river.rotation.x = -Math.PI * 0.5;
+      river.position.set(0, -1.05, 0);
+      this.worldGroup.add(river);
+
+      // Twin Arched 3D Stone Bridges with Inked Parapets & Ribs
+      this.buildBridge(-10.5, bridgeMat, trimMat, pal.secondaryAccent);
+      this.buildBridge(10.5, bridgeMat, trimMat, pal.secondaryAccent);
+
+      // Carved Stepped West Ossuary Terrace & Stone Well (-21.5, 0.5)
+      const daisGeom = new THREE.CylinderGeometry(6.8, 7.5, 0.45, 16);
+      const wellGeom = new THREE.CylinderGeometry(2.2, 2.5, 1.55, 12);
+      const wellWaterGeom = new THREE.CircleGeometry(1.85, 14);
+      const wellWaterMat = new THREE.MeshBasicMaterial({ color: 0x0e7490 });
+      this.worldDisposables.geoms.push(daisGeom, wellGeom, wellWaterGeom);
+      this.worldDisposables.mats.push(wellWaterMat);
+
+      const dais = new THREE.Mesh(daisGeom, trimMat);
+      dais.position.set(-21.5, 0.22, 0.5);
+      dais.receiveShadow = true;
+      this.addInkWireframe(dais, pal.secondaryAccent);
+      const well = new THREE.Mesh(wellGeom, trimMat);
+      well.position.set(-21.5, 0.98, 0.5);
+      well.castShadow = true;
+      this.addInkWireframe(well);
+      const wellWater = new THREE.Mesh(wellWaterGeom, wellWaterMat);
+      wellWater.rotation.x = -Math.PI * 0.5;
+      wellWater.position.set(-21.5, 1.72, 0.5);
+      this.worldGroup.add(dais, well, wellWater);
+
+      // Lager Bot Forge Hearth (-31, 12.5)
+      const forgeGeom = new THREE.BoxGeometry(2.8, 1.25, 2.0);
+      const coalGeom = new THREE.BoxGeometry(1.9, 0.3, 1.3);
+      const coalMat = new THREE.MeshBasicMaterial({ color: 0xff8a2b });
+      this.worldDisposables.geoms.push(forgeGeom, coalGeom);
+      this.worldDisposables.mats.push(coalMat);
+      const forge = new THREE.Mesh(forgeGeom, trimMat);
+      forge.position.set(-31.0, 0.62, 12.5);
+      this.addInkWireframe(forge);
+      const coals = new THREE.Mesh(coalGeom, coalMat);
+      coals.position.set(-31.0, 1.32, 12.5);
+      this.worldGroup.add(forge, coals);
+
+      this.placeRiskShrineAndArch(FEED_KING_SHRINE.x, FEED_KING_SHRINE.z, 21.0, -19.5, trimMat, darkIronMat, pal);
+      [[-8.8, -13.2], [8.8, -13.2], [-8.8, 13.2], [8.8, 13.2]].forEach(([bx, bz], i) =>
+        this.addBrazier(bx, bz, darkIronMat, 0xff922e, i),
+      );
+    }
+
+    // Floating Embers & Static Spores
+    const count = 110;
     const positions = new Float32Array(count * 3);
     for (let i = 0; i < count; i += 1) {
-      positions[i * 3] = (Math.random() - 0.5) * 68;
-      positions[i * 3 + 1] = Math.random() * 14;
-      positions[i * 3 + 2] = (Math.random() - 0.5) * 62;
+      positions[i * 3] = (Math.random() - 0.5) * 76;
+      positions[i * 3 + 1] = Math.random() * 12;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 44;
     }
     const pGeom = new THREE.BufferGeometry();
     pGeom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    const pMat = new THREE.PointsMaterial({ color: 0xc084fc, size: 0.38, transparent: true, opacity: 0.72 });
-    this.disposables.geoms.push(pGeom);
-    this.disposables.mats.push(pMat);
+    const pMat = new THREE.PointsMaterial({
+      color: pal.wireAccent,
+      size: 0.38,
+      transparent: true,
+      opacity: 0.72,
+    });
+    this.worldDisposables.geoms.push(pGeom);
+    this.worldDisposables.mats.push(pMat);
     this.emberPoints = new THREE.Points(pGeom, pMat);
     this.worldGroup.add(this.emberPoints);
   }
 
   public syncEntities(
-    atlas: SpriteAtlas,
     units: RenderUnit[],
-    vfxList: RenderVfx[],
+    vfxDescriptors: VfxRenderDescriptor[],
     simTime: number,
+    shrineIgnited: boolean,
   ): void {
-    const aliveUnitIds = new Set<number>();
+    const aliveIds = new Set<number>();
     for (const u of units) {
-      aliveUnitIds.add(u.id);
-      let entry = this.unitSprites.get(u.id);
-      const tex = atlas.getTexture(u.spriteKey);
+      aliveIds.add(u.id);
+      let entry = this.rigs.get(u.id);
       if (!entry) {
-        const mat = new THREE.SpriteMaterial({
-          map: tex ?? undefined,
-          transparent: true,
-          alphaTest: 0.08,
-        });
-        const sprite = new THREE.Sprite(mat);
+        const rig = createCharacterRig(u.spriteKey, this.toonGrad);
         const shadow = new THREE.Mesh(this.shadowGeom, this.shadowMat);
         shadow.rotation.x = -Math.PI * 0.5;
         shadow.position.y = 0.04;
-        this.spriteGroup.add(shadow, sprite);
-        entry = { sprite, shadow };
-        this.unitSprites.set(u.id, entry);
-      } else if (tex && entry.sprite.material.map !== tex) {
-        entry.sprite.material.map = tex;
-        entry.sprite.material.needsUpdate = true;
+        this.entityGroup.add(shadow, rig.group);
+        const sc =
+          u.spriteKey.includes('sovereign') || u.spriteKey === 'feed_king'
+            ? 1.22
+            : u.spriteKey === 'proxy_hound'
+              ? 1.15
+              : 1.08;
+        entry = { rig, shadow, scale: sc };
+        this.rigs.set(u.id, entry);
       }
 
-      const bob = Math.sin(simTime * 5.2 + (u.bobPhase ?? u.id)) * 0.08;
-      entry.sprite.position.set(u.x, u.scale * 0.48 + bob, u.z);
-      const flip = u.flipX ? -1 : 1;
-      entry.sprite.scale.set(u.scale * flip, u.scale, 1);
-      if ((u.hitFlash ?? 0) > 0) {
-        entry.sprite.material.color.setHex(0xff94b8);
-      } else {
-        entry.sprite.material.color.setHex(0xffffff);
-      }
+      entry.rig.group.position.set(u.x, 0, u.z);
+      entry.rig.group.rotation.y = u.facingYaw;
+      entry.rig.group.scale.setScalar(entry.scale);
+      entry.rig.update(simTime, u.speedNorm, u.attackAnim, u.hitFlash, u.slowActive);
+
       entry.shadow.position.set(u.x, 0.05, u.z);
-      entry.shadow.scale.setScalar(u.scale * 0.42);
+      entry.shadow.scale.setScalar(entry.scale * 1.15);
     }
 
-    for (const [id, entry] of this.unitSprites.entries()) {
-      if (!aliveUnitIds.has(id)) {
-        this.spriteGroup.remove(entry.sprite, entry.shadow);
-        entry.sprite.material.dispose();
-        this.unitSprites.delete(id);
+    for (const [id, entry] of this.rigs.entries()) {
+      if (!aliveIds.has(id)) {
+        this.entityGroup.remove(entry.shadow, entry.rig.group);
+        entry.rig.dispose();
+        this.rigs.delete(id);
       }
     }
 
-    const aliveVfxIds = new Set<number>();
-    for (const v of vfxList) {
-      aliveVfxIds.add(v.id);
-      let sprite = this.vfxSprites.get(v.id);
-      const tex = atlas.getTexture(v.spriteKey);
-      if (!sprite) {
-        const mat = new THREE.SpriteMaterial({
-          map: tex ?? undefined,
-          transparent: true,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-        });
-        sprite = new THREE.Sprite(mat);
-        this.spriteGroup.add(sprite);
-        this.vfxSprites.set(v.id, sprite);
-      } else if (tex && sprite.material.map !== tex) {
-        sprite.material.map = tex;
-        sprite.material.needsUpdate = true;
-      }
-      sprite.position.set(v.x, 1.15, v.z);
-      sprite.scale.set(v.scale, v.scale, 1);
-      sprite.material.rotation = -v.angle;
-      sprite.material.opacity = v.alpha;
-    }
-
-    for (const [id, sprite] of this.vfxSprites.entries()) {
-      if (!aliveVfxIds.has(id)) {
-        this.spriteGroup.remove(sprite);
-        sprite.material.dispose();
-        this.vfxSprites.delete(id);
-      }
+    this.vfx3d.sync(vfxDescriptors, simTime);
+    if (this.shrineLight) {
+      this.shrineLight.color.setHex(shrineIgnited ? 0xd946ef : 0xf43f5e);
+      this.shrineLight.intensity = shrineIgnited ? 34 : 24;
     }
   }
 
@@ -494,7 +883,7 @@ export class ToonWorld3D {
     }
 
     const isPortrait = h > w;
-    const zoomUnits = (isPortrait ? 13.5 : 19.0) * (bossActive ? 1.12 : 1.0);
+    const zoomUnits = (isPortrait ? 13.5 : 16.5) * (bossActive ? 1.08 : 1.0);
     const aspect = w / h;
     const halfW = isPortrait ? zoomUnits : zoomUnits * aspect;
     const halfH = isPortrait ? zoomUnits / aspect : zoomUnits;
@@ -509,55 +898,63 @@ export class ToonWorld3D {
     const lookX = camX + sx;
     const lookZ = camZ + sz;
 
-    const pitch = 0.76;
-    const dist = 80;
+    const pitch = 0.66;
+    const dist = 82;
     this.camera.position.set(lookX, dist * pitch, lookZ + dist * Math.sqrt(1 - pitch * pitch));
     this.camera.lookAt(lookX, 0, lookZ);
 
-    // Shifting Atmosphere (progress + Boss Climax)
     const mix = Math.max(0, Math.min(1, songProgress * 0.65 + (bossActive ? 0.35 : 0)));
-    this.tmpColor.setHex(0x07060f).lerp(this.bgClimax, mix);
+    this.tmpColor.setHex(this.activePalette.bgHex).lerp(new THREE.Color(this.activePalette.bgClimaxHex), mix);
     this.bgColor.copy(this.tmpColor);
-    this.tmpColor.setHex(0x090716).lerp(this.fogClimax, mix);
+    this.tmpColor.setHex(this.activePalette.fogHex).lerp(new THREE.Color(this.activePalette.bgClimaxHex), mix);
     this.fog.color.copy(this.tmpColor);
-    this.fog.density = 0.0052 + mix * 0.0028 + beatWave * 0.0005;
+    this.fog.density = 0.0028 + mix * 0.0018 + beatWave * 0.0004;
 
-    this.tmpColor.setHex(0xcbd5ff).lerp(this.keyClimaxColor, mix);
-    this.dirLight.color.copy(this.tmpColor);
-    const lightAng = -0.65 + mix * 1.1 + Math.sin(simTime * 0.2) * 0.1;
-    this.dirLight.position.set(Math.cos(lightAng) * 38, 50, Math.sin(lightAng) * 32);
-
-    this.portalRing.rotation.z = simTime * 1.2;
-    this.portalRing.scale.setScalar(0.95 + beatWave * 0.1);
+    if (this.riverTex) this.riverTex.offset.y = (simTime * 0.16) % 1;
+    if (this.portalSwirl) {
+      this.portalSwirl.rotation.z = simTime * 1.6;
+      this.portalSwirl.scale.setScalar(0.94 + beatWave * 0.12);
+    }
+    if (this.shrineCrystal) {
+      this.shrineCrystal.rotation.y = simTime * 2.1;
+      this.shrineCrystal.position.y = 2.65 + Math.sin(simTime * 3.2) * 0.18;
+    }
+    for (const sp of this.animatedSpinners) {
+      sp.rotation.z = simTime * 0.9;
+    }
 
     for (const b of this.braziers) {
       const flick = 0.85 + 0.15 * Math.sin(simTime * 8.2 + b.phase);
-      b.light.intensity = (b.baseIntensity + beatWave * 10 + (bossActive ? 10 : 0)) * flick;
-      if (b.flame !== this.portalRing) {
-        b.flame.rotation.y = simTime * 2.5 + b.phase;
-        b.flame.scale.setScalar(0.9 + beatWave * 0.25);
-      }
+      b.light.intensity = (b.baseIntensity + beatWave * 9 + (bossActive ? 10 : 0)) * flick;
+      b.flame.rotation.y = simTime * 3.0 + b.phase;
+      b.flame.scale.set(0.92 + beatWave * 0.2, 0.88 + flick * 0.25, 0.92 + beatWave * 0.2);
     }
 
-    const posAttr = this.emberPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
-    for (let i = 0; i < posAttr.count; i += 1) {
-      let y = posAttr.getY(i) + 0.035;
-      if (y > 14) y = 0.2;
-      posAttr.setY(i, y);
+    if (this.emberPoints) {
+      const posAttr = this.emberPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < posAttr.count; i += 1) {
+        let y = posAttr.getY(i) + 0.032;
+        if (y > 12) y = 0.2;
+        posAttr.setY(i, y);
+      }
+      posAttr.needsUpdate = true;
     }
-    posAttr.needsUpdate = true;
 
     this.renderer.render(this.scene, this.camera);
   }
 
   public dispose(): void {
+    this.vfx3d.dispose();
+    this.toonGrad.dispose();
     this.shadowGeom.dispose();
     this.shadowMat.dispose();
-    for (const g of this.disposables.geoms) g.dispose();
-    for (const m of this.disposables.mats) m.dispose();
-    for (const t of this.disposables.texs) t.dispose();
-    for (const u of this.unitSprites.values()) u.sprite.material.dispose();
-    for (const v of this.vfxSprites.values()) v.material.dispose();
+    this.clearWorld();
+    for (const entry of this.rigs.values()) entry.rig.dispose();
+    this.rigs.clear();
     this.renderer.dispose();
+  }
+
+  public getLoadedTrackId(): string {
+    return this.activeTrackId;
   }
 }

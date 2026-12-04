@@ -12,3 +12,8 @@ Follow all rules in `AGENTS.md` in this repository root.
   - Keep `PAYWALL_ENFORCEMENT_ENABLED: false` and `PLAYTEST_ALL_FEATURES_OPEN: true` in `src/config/releaseFlags.ts` until explicitly requested.
   - Preserve the 3-Act × 4-Song Season canon (silent nameless husk, Lilbot invisible until end of Act III, cold-open slam-in → Lilbot wake-up, Hidden Glitch-Echoes, Tape 01–04 unlock ladder & mandatory first-boss auto-extract).
 - **MCP & Skills:** Use the installed `gamedev-skills` router and `blender` MCP (`uvx mcp-for-blender`) when creating 3D assets or specialized game systems.
+
+## Visual & 2D Asset Pipeline Rules
+- Run generated 2D sprites, icons, tiles, and animation frames through `.venv\Scripts\python.exe tools/sprite_pipeline.py` to strip backgrounds (`rembg` / white-black key), auto-trim transparent padding, snap/quantize palettes, anchor frames (`--anchor bottom` for characters, `--anchor center` for icons/VFX), and output uniform PNG grids + `.json` metadata (Three.js/Phaser, Godot `SpriteFrames`, Unity `Sprite Editor`).
+- Enforce matching stroke weight, lighting direction, and GlitchBorn palette consistency across every character, enemy, UI icon, and texture.
+- Use `NearestFilter` (no mipmaps) for pixel art (`--mode pixel`) and `THREE.SRGBColorSpace` + `LinearFilter`/anisotropic filtering for HD 2D/3D textures (`--mode hd`).

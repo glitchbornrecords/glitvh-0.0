@@ -129,6 +129,16 @@ export class AudioConductor {
     }
   }
 
+  public setPaused(paused: boolean): void {
+    this.playing = !paused;
+    if (!this.audioEl) return;
+    if (paused) {
+      this.audioEl.pause();
+    } else {
+      this.audioEl.play().catch(() => undefined);
+    }
+  }
+
   public stop(): void {
     this.playing = false;
     if (this.audioEl) {

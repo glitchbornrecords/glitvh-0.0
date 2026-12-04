@@ -5,6 +5,7 @@ export interface TrackManifest {
   channel: string;
   title: string;
   subtitle: string;
+  biomeTitle: string;
   audioUrl: string;
   coverUrl: string;
   bpm: number;
@@ -15,30 +16,34 @@ export interface TrackManifest {
   unlockRequirement: string;
 }
 
+export const FEED_KING_TRACK: TrackManifest = {
+  trackId: 'track_01_feed_king',
+  index: 0,
+  tapeCode: 'TAPE 01',
+  channel: 'CH-01',
+  title: 'Feed King',
+  subtitle: 'Childhood Noise-Tyrant Memory · 140 BPM',
+  biomeTitle: 'Sunken Ossuary & Black-Water Causeway',
+  audioUrl: '/assets/aistudio/feed_king__1__40152bca.mp3',
+  coverUrl: '/assets/aistudio/Gemini_Generated_Image_n64o35n64o35n64o_ab2c1941.png',
+  bpm: 140,
+  durationSec: 98,
+  accentHex: '#B347FF',
+  secondaryHex: '#22E5FF',
+  climaxHex: '#F43F5E',
+  unlockRequirement: 'Open Broadcast (Tape 01)',
+};
+
 export const ACT_1_TRACKS: TrackManifest[] = [
-  {
-    trackId: 'track_01_feed_king',
-    index: 0,
-    tapeCode: 'TAPE 01',
-    channel: 'CH-01',
-    title: 'Feed King',
-    subtitle: 'Chasm Clifftop Amphitheater · 140 BPM',
-    audioUrl: '/assets/aistudio/feed_king__1__40152bca.mp3',
-    coverUrl: '/assets/aistudio/Gemini_Generated_Image_n64o35n64o35n64o_ab2c1941.png',
-    bpm: 140,
-    durationSec: 98,
-    accentHex: '#B347FF',
-    secondaryHex: '#22E5FF',
-    climaxHex: '#F43F5E',
-    unlockRequirement: 'Unlocked (Cold-Open Training)',
-  },
+  FEED_KING_TRACK,
   {
     trackId: 'track_02_fateful',
     index: 1,
     tapeCode: 'TAPE 02',
     channel: 'CH-02',
     title: 'Fateful',
-    subtitle: 'Stormy Midnight Trauma Ward · 108 BPM',
+    subtitle: '03:14 AM Stormy Trauma ER · 108 BPM',
+    biomeTitle: 'Fractured Midnight Trauma Ward',
     audioUrl: '/assets/aistudio/fateful__1__c70f58a9.mp3',
     coverUrl: '/assets/aistudio/Gemini_Generated_Image_4ztcwu4ztcwu4ztc_e416d5ac.jpg',
     bpm: 108,
@@ -54,7 +59,8 @@ export const ACT_1_TRACKS: TrackManifest[] = [
     tapeCode: 'TAPE 03',
     channel: 'CH-03',
     title: 'Cursery Rhymez',
-    subtitle: 'Possessed Dollhouse & Nursery · 132 BPM',
+    subtitle: 'Possessed Toys & Fractured Nursery · 132 BPM',
+    biomeTitle: 'Possessed Dollhouse & Nursery',
     audioUrl: '/assets/aistudio/cursery_rhymez.mp3',
     coverUrl: '/assets/aistudio/cursery_rhymez_cover.jpg',
     bpm: 132,
@@ -70,7 +76,8 @@ export const ACT_1_TRACKS: TrackManifest[] = [
     tapeCode: 'TAPE 04',
     channel: 'CH-04',
     title: 'Steel and Flesh',
-    subtitle: 'Cyber-Forge & Broadcast Voice Spire · 136 BPM',
+    subtitle: 'Suited Silverback & Da Brig Collab · 136 BPM',
+    biomeTitle: 'Cyber-Forge & Broadcast Voice Spire',
     audioUrl: '/assets/aistudio/steel_and_flesh.mp3',
     coverUrl: '/assets/aistudio/steel_and_flesh_cover.jpg',
     bpm: 136,

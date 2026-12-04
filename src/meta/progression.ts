@@ -1,24 +1,111 @@
+import { RELEASE_FLAGS } from '../config/releaseFlags';
+import {
+  EquipSlot,
+  ITEM_CATALOG,
+  ItemInstance,
+  createStarterEquipped,
+  createStarterSatchel,
+} from '../data/items';
+
 export type TutorialPhase = 'cold_open' | 'lilbot_wakeup' | 'complete';
+export type StarterRuneChoice = 'GlitchBolt' | 'PhysicalStab';
+
+export interface BountyStats {
+  totalKills: number;
+  boostsCast: number;
+  onBeatBoosts: number;
+  shrinesCleared: number;
+  bossesSlain: number;
+  trackKills: Record<string, number>;
+  trackClears: Record<string, number>;
+}
+
+export interface SerializedBagItem {
+  instanceId: string;
+  defId: string;
+  quantity: number;
+  originX: number;
+  originY: number;
+  rotation: number;
+}
 
 export interface PlayerProgress {
   tutorialPhase: TutorialPhase;
+  starterRune: StarterRuneChoice;
   overallLevel: number;
   overallXp: number;
   totalKills: number;
   totalExtracts: number;
+  shards: number;
+  skillPoints: number;
+  activeRiskSeals: string[];
+  claimedBountyIds: string[];
+  unlockedMythicPowers: string[];
+  equippedBag: Record<EquipSlot, SerializedBagItem | null>;
+  satchelBag: SerializedBagItem[];
+  bountyStats: BountyStats;
   unlockedRiskTierByTrack: Record<string, number>;
   firstBossClearedByTrack: Record<string, boolean>;
 }
 
-const STORAGE_KEY = 'glitchborn_v2_progress';
+const STORAGE_KEY = 'glitchborn_v4_progress';
+
+export function serializeItem(it: ItemInstance | null): SerializedBagItem | null {
+  if (!it) return null;
+  return {
+    instanceId: it.instanceId,
+    defId: it.def.defId,
+    quantity: it.quantity,
+    originX: it.originX,
+    originY: it.originY,
+    rotation: it.rotation,
+  };
+}
+
+export function hydrateItem(s: SerializedBagItem | null): ItemInstance | null {
+  if (!s) return null;
+  const def = ITEM_CATALOG[s.defId];
+  if (!def) return null;
+  return {
+    instanceId: s.instanceId,
+    def,
+    quantity: Math.max(1, s.quantity),
+    originX: s.originX,
+    originY: s.originY,
+    rotation: s.rotation,
+  };
+}
 
 export function createInitialProgress(): PlayerProgress {
+  const startEq = createStarterEquipped();
+  const startSat = createStarterSatchel();
   return {
     tutorialPhase: 'cold_open',
+    starterRune: 'GlitchBolt',
     overallLevel: 1,
     overallXp: 0,
     totalKills: 0,
     totalExtracts: 0,
+    shards: 10,
+    skillPoints: 2,
+    activeRiskSeals: [],
+    claimedBountyIds: [],
+    unlockedMythicPowers: ['PrismFracture', 'ReaperButcher'],
+    equippedBag: {
+      Weapon: serializeItem(startEq.Weapon),
+      Armor: serializeItem(startEq.Armor),
+      Relic: serializeItem(startEq.Relic),
+    },
+    satchelBag: startSat.map((i) => serializeItem(i)!),
+    bountyStats: {
+      totalKills: 0,
+      boostsCast: 0,
+      onBeatBoosts: 0,
+      shrinesCleared: 0,
+      bossesSlain: 0,
+      trackKills: {},
+      trackClears: {},
+    },
     unlockedRiskTierByTrack: {
       track_01_feed_king: 0,
       track_02_fateful: 0,
@@ -34,11 +121,26 @@ export function loadProgress(): PlayerProgress {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return createInitialProgress();
     const parsed = JSON.parse(raw) as Partial<PlayerProgress>;
+    const init = createInitialProgress();
     return {
-      ...createInitialProgress(),
+      ...init,
       ...parsed,
+      starterRune: parsed.starterRune === 'PhysicalStab' ? 'PhysicalStab' : 'GlitchBolt',
+      activeRiskSeals: Array.isArray(parsed.activeRiskSeals) ? parsed.activeRiskSeals : [],
+      claimedBountyIds: Array.isArray(parsed.claimedBountyIds) ? parsed.claimedBountyIds : [],
+      unlockedMythicPowers: Array.isArray(parsed.unlockedMythicPowers)
+        ? parsed.unlockedMythicPowers
+        : init.unlockedMythicPowers,
+      equippedBag: parsed.equippedBag ?? init.equippedBag,
+      satchelBag: Array.isArray(parsed.satchelBag) ? parsed.satchelBag : init.satchelBag,
+      bountyStats: {
+        ...init.bountyStats,
+        ...(parsed.bountyStats ?? {}),
+        trackKills: { ...(parsed.bountyStats?.trackKills ?? {}) },
+        trackClears: { ...(parsed.bountyStats?.trackClears ?? {}) },
+      },
       unlockedRiskTierByTrack: {
-        ...createInitialProgress().unlockedRiskTierByTrack,
+        ...init.unlockedRiskTierByTrack,
         ...(parsed.unlockedRiskTierByTrack ?? {}),
       },
       firstBossClearedByTrack: {
@@ -80,6 +182,9 @@ export function isTrackUnlocked(
   p: PlayerProgress,
   trackId: string,
 ): { unlocked: boolean; reason: string } {
+  if (RELEASE_FLAGS.UNLOCK_ALL_TAPES_FOR_PLAYTEST) {
+    return { unlocked: true, reason: 'Open Playtest Access' };
+  }
   if (trackId === 'track_01_feed_king' || trackId === 'track_02_fateful') {
     return { unlocked: true, reason: 'Unlocked' };
   }

@@ -24,3 +24,10 @@
   - Brand-new save (`tutorialPhase === 'cold_open'`) skips Sanctuary on Enter and slams straight into Tape 01 (*Feed King*), then wakes up to Lilbot's `"Oh, hey dipshit, you're finally awake."`
   - Tapes 01 & 02 start unlocked; Difficulty 2 locks until Main Boss kill with **mandatory first-boss auto-extract**; Tape 03 (*Cursery Rhymez*) unlocks after D1 & D2 on Tapes 01 & 02; Tape 04 (*Steel and Flesh*) unlocks after D1 & D2 on Tape 03.
 - **Release & Paywall Flags (`src/config/releaseFlags.ts`):** Keep `PAYWALL_ENFORCEMENT_ENABLED: false` and `PLAYTEST_ALL_FEATURES_OPEN: true` until explicitly told to lock monetization.
+
+## 4. Visual & 2D Asset Pipeline Rules
+- **Automated Post-Processing (`tools/sprite_pipeline.py`):** Always process newly generated 2D sprites, UI icons, tiles, or multi-frame exports through `.venv\Scripts\python.exe tools/sprite_pipeline.py` rather than manual cropping or slicing.
+  - Background stripping: Use `--bg-mode auto` (uses `rembg` AI matte for complex scenes, border flood-fill for `#FFFFFF`, luminance keying for `#000000`).
+  - Style & Filtering: Enforce unified GlitchBorn house style (ink contour `#09090D`, coherent directional moonlight/amber/violet palette). Use `--mode pixel` (Nearest-Neighbor + palette quantization `--colors` / `--palette`) for pixel art, or `--mode hd` (LANCZOS anti-aliased scaling) for HD graphic-novel art.
+  - Framing & Metadata: Always enable `--trim` and anchor characters with `--anchor bottom` (UI icons/VFX `--anchor center`). Every sheet export emits a companion `.json` with UV rects (`frames`), `godot_spriteframes` hframes/vframes, and `unity_sprite_editor` slices.
+- **Engine Import Settings:** For HD painted 2D/3D spritesheets and textures in Three.js/Vite, use `THREE.SRGBColorSpace` with linear/anisotropic filtering (`LinearFilter`, `anisotropy <= 8`); for pixel art assets use `NearestFilter` with `generateMipmaps = false`.
