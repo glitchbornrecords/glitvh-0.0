@@ -36,7 +36,7 @@ function getComicVfxCellTexture(kind: Vfx3DKind): THREE.CanvasTexture | null {
   const cached = comicCellCache.get(key);
   if (cached) return cached;
 
-  const size = 512;
+  const size = 256;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
@@ -118,8 +118,10 @@ export interface VfxRenderDescriptor {
   id: number;
   kind: Vfx3DKind;
   x: number;
+  y?: number;
   z: number;
   originX?: number;
+  originY?: number;
   originZ?: number;
   angle: number;
   scale: number;
@@ -207,7 +209,7 @@ export class CombatVfx3D {
       return {
         group,
         update: (cur) => {
-          group.position.set(cur.x, 1.05, cur.z);
+          group.position.set(cur.x, (cur.y ?? 0) + 1.05, cur.z);
           const sweep = (cur.progress - 0.5) * 1.15;
           group.rotation.y = -cur.angle + Math.PI * 0.5 + sweep;
           const sc = cur.scale * (0.72 + cur.progress * 0.42);
@@ -258,7 +260,7 @@ export class CombatVfx3D {
       return {
         group,
         update: (cur, simTime) => {
-          group.position.set(cur.x, 1.15, cur.z);
+          group.position.set(cur.x, (cur.y ?? 0) + 1.15, cur.z);
           group.rotation.y = -cur.angle + Math.PI * 0.5;
           const sc = cur.scale * 0.5;
           group.scale.setScalar(sc);
@@ -292,14 +294,22 @@ export class CombatVfx3D {
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const flash = new THREE.PointLight(v.colorHex, 14, 10, 2);
-      flash.position.set(0, 1.4, 0);
-      geoms.push(lineGeom, nodeGeom);
-      mats.push(lineMat, nodeMat);
+      const haloGeom = new THREE.CircleGeometry(1.1, 16);
+      haloGeom.rotateX(-Math.PI * 0.5);
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: v.colorHex,
+        transparent: true,
+        opacity: 0.45,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      geoms.push(lineGeom, nodeGeom, haloGeom);
+      mats.push(lineMat, nodeMat, haloMat);
 
       const bolt = new THREE.Line(lineGeom, lineMat);
       const impact = new THREE.Mesh(nodeGeom, nodeMat);
-      group.add(bolt, impact, flash);
+      const halo = new THREE.Mesh(haloGeom, haloMat);
+      group.add(bolt, impact, halo);
 
       return {
         group,
@@ -307,6 +317,8 @@ export class CombatVfx3D {
           group.position.set(0, 0, 0);
           const ox = cur.originX ?? cur.x;
           const oz = cur.originZ ?? cur.z;
+          const oy = cur.originY ?? cur.y ?? 0;
+          const cy = cur.y ?? 0;
           const attr = lineGeom.getAttribute('position') as THREE.BufferAttribute;
           for (let i = 0; i < 7; i += 1) {
             const t = i / 6;
@@ -314,17 +326,17 @@ export class CombatVfx3D {
             attr.setXYZ(
               i,
               ox + (cur.x - ox) * t + (Math.random() - 0.5) * jitter,
-              1.15 + Math.sin(t * Math.PI) * 0.45,
+              oy + (cy - oy) * t + 1.15 + Math.sin(t * Math.PI) * 0.45,
               oz + (cur.z - oz) * t + (Math.random() - 0.5) * jitter,
             );
           }
           attr.needsUpdate = true;
-          impact.position.set(cur.x, 1.15, cur.z);
-          flash.position.set(cur.x, 1.6, cur.z);
+          impact.position.set(cur.x, cy + 1.15, cur.z);
+          halo.position.set(cur.x, cy + 0.14, cur.z);
           const fade = Math.max(0, 1 - cur.progress);
           lineMat.opacity = fade;
           nodeMat.opacity = fade;
-          flash.intensity = 16 * fade;
+          haloMat.opacity = 0.5 * fade;
         },
         dispose: () => {
           for (const g of geoms) g.dispose();
@@ -352,7 +364,7 @@ export class CombatVfx3D {
       return {
         group,
         update: (cur, simTime) => {
-          group.position.set(cur.x, 1.0, cur.z);
+          group.position.set(cur.x, (cur.y ?? 0) + 1.0, cur.z);
           group.rotation.y = simTime * 12 + cur.angle;
           group.scale.setScalar(cur.scale * 0.55);
           mat.opacity = 0.9 * (1 - cur.progress * 0.5);
@@ -384,15 +396,24 @@ export class CombatVfx3D {
       blending: THREE.AdditiveBlending,
       depthWrite: false,
     });
-    const flash = new THREE.PointLight(v.colorHex, 20, 14, 1.8);
-    flash.position.set(0, 1.8, 0);
-    geoms.push(ringGeom, domeGeom);
-    mats.push(ringMat, domeMat);
+    const glowGeom = new THREE.CircleGeometry(1.18, 20);
+    glowGeom.rotateX(-Math.PI * 0.5);
+    const glowMat = new THREE.MeshBasicMaterial({
+      color: v.colorHex,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    geoms.push(ringGeom, domeGeom, glowGeom);
+    mats.push(ringMat, domeMat, glowMat);
 
     const ring = new THREE.Mesh(ringGeom, ringMat);
     const dome = new THREE.Mesh(domeGeom, domeMat);
     dome.position.y = 0.45;
-    group.add(ring, dome, flash);
+    const glow = new THREE.Mesh(glowGeom, glowMat);
+    glow.position.y = 0.08;
+    group.add(ring, dome, glow);
 
     const comicTex = getComicVfxCellTexture(v.kind);
     if (comicTex) {
@@ -417,14 +438,14 @@ export class CombatVfx3D {
     return {
       group,
       update: (cur) => {
-        group.position.set(cur.x, 0.14, cur.z);
+        group.position.set(cur.x, (cur.y ?? 0) + 0.14, cur.z);
         const expand = 0.35 + Math.pow(cur.progress, 0.65) * 0.85;
         const sc = cur.scale * 0.52 * expand;
         group.scale.set(sc, 1 + cur.progress * 0.6, sc);
         const fade = Math.max(0, 1 - Math.pow(cur.progress, 1.4));
         ringMat.opacity = 0.95 * fade;
         domeMat.opacity = 0.4 * fade;
-        flash.intensity = 22 * fade;
+        glowMat.opacity = 0.42 * fade;
       },
       dispose: () => {
         for (const g of geoms) g.dispose();

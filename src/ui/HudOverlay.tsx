@@ -3,6 +3,7 @@ import heroPortraitUrl from '../assets/art/hero_portrait_v2.jpg';
 import { HudSnapshot } from '../combat/GameEngine';
 import { BOUNTY_CATALOG, evaluateBountyProgress } from '../data/bounties';
 import { CORE_SKILLS } from '../data/skills';
+import { ArenaMinimap } from './ArenaMinimap';
 import { GlitchFrame, SpriteSheetIcon } from './GlitchFrame';
 
 export type ActiveMenuTab = 'sheet' | 'satchel' | 'skills' | 'bounties' | 'lexicon' | 'pause' | null;
@@ -172,14 +173,18 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
           {/* CENTER: COMPACT SINGLE-LINE BROADCAST TELEMETRY */}
           <div className="hidden flex-col items-center lg:flex">
-            <GlitchFrame accent="cyan" className="crt-scanlines whitespace-nowrap px-3.5 py-1.5 text-center">
+            <GlitchFrame
+              accent="cyan"
+              compact
+              className="crt-scanlines whitespace-nowrap px-6 py-2 text-center"
+            >
               <div className="flex items-center justify-center gap-2 font-mono text-[10.5px] font-bold tracking-wider text-[#22E5FF]">
-                <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-[#EF4444]" />
+                <span className="font-black text-[#EF4444]">REC</span>
                 <span>
-                  {hud.channel} // {hud.trackCode} · {hud.trackTitle.toUpperCase()}
+                  {hud.channel} · {hud.trackCode} · {hud.trackTitle.toUpperCase()}
                 </span>
               </div>
-              <div className="mt-0.5 flex items-center justify-center gap-3.5 font-mono text-[10px] font-semibold text-[#C4B5FD]">
+              <div className="mt-0.5 flex items-center justify-center gap-3.5 font-mono text-[10px] font-semibold tabular-nums text-[#C4B5FD]">
                 <span>
                   {fmtTime(hud.songTime)} / {fmtTime(hud.songDuration)}
                 </span>
@@ -340,13 +345,37 @@ export const HudOverlay: React.FC<HudOverlayProps> = ({
 
       {/* BOTTOM BAR */}
       <div className="flex items-end justify-between gap-3">
-        <div className="flex items-center gap-2 lg:hidden">
-          <GlitchFrame accent="none" className="px-4 py-1.5 font-mono text-[10px] font-bold text-[#C4B5FD]">
-            <span>{fmtTime(hud.songTime)}</span> · <span>{hud.kills} KILLS</span> ·{' '}
-            <span className="text-[#E879F9]">{hud.shards} SHARDS</span>
-          </GlitchFrame>
+        <div className="flex flex-col items-start gap-2">
+          <ArenaMinimap
+            trackId={hud.trackId}
+            heroX={hud.heroX}
+            heroZ={hud.heroZ}
+            heroElevation={hud.heroElevation}
+            shrinePos={hud.shrinePos}
+            shrineIgnited={hud.shrineIgnited}
+            extractionPos={hud.extractionPos}
+            foes={hud.minimapFoes}
+          />
+          <div className="flex items-center gap-2 lg:hidden">
+            <GlitchFrame
+              accent="cyan"
+              compact
+              className="px-6 py-2.5 font-mono text-[10.5px] font-bold tabular-nums tracking-wide text-[#C4B5FD]"
+            >
+              <div className="flex items-center gap-2 whitespace-nowrap">
+                <span>{fmtTime(hud.songTime)}</span>
+                <span className="text-[#64748B]" aria-hidden="true">
+                  ·
+                </span>
+                <span>{hud.kills} KILLS</span>
+                <span className="text-[#64748B]" aria-hidden="true">
+                  ·
+                </span>
+                <span className="text-[#E879F9]">{hud.shards} SHARDS</span>
+              </div>
+            </GlitchFrame>
+          </div>
         </div>
-        <div className="hidden lg:block" />
 
         <button
           type="button"

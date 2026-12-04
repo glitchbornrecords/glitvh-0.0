@@ -1,6 +1,6 @@
 import { AudioConductor } from '../core/AudioConductor';
 import { InputController } from '../core/InputController';
-import { SpriteAtlas, SpriteKey } from '../core/SpriteAtlas';
+import { SpriteKey } from '../core/SpriteAtlas';
 import { BOUNTY_CATALOG, RISK_SEALS } from '../data/bounties';
 import {
   EquipSlot,
@@ -12,7 +12,13 @@ import {
   createStarterSatchel,
 } from '../data/items';
 import {
-  getBiomeLayout,
+  applyObstacleAvoidance,
+  doesSegmentCrossAnyBarrier,
+  findNearestRoom,
+  getElevationAtWorld,
+  getLevelLayout,
+  getNextRoomWaypoint,
+  getTrackCombatMeta,
   pickSafeEnemySpawnForTrack,
   resolveWorldPositionForTrack,
 } from '../data/levelLayouts';
@@ -27,6 +33,7 @@ import {
   PassiveTraitId,
 } from '../data/skills';
 import { COLD_OPEN_HECKLES } from '../data/story';
+import { SkillTreeBonusSummary, evaluateSkillTreeBonuses } from '../data/skillTree';
 import { SYNERGY_CATALOG, SynergyDef, SynergyEffectSpec } from '../data/synergies';
 import { FEED_KING_TRACK, TrackManifest } from '../data/tracks';
 import {
@@ -109,9 +116,16 @@ export interface HudSnapshot {
   isColdOpen: boolean;
   heckleTitle: string | null;
   heckleBody: string | null;
+  trackId: string;
   trackCode: string;
   channel: string;
   trackTitle: string;
+  heroX: number;
+  heroZ: number;
+  heroElevation: number;
+  shrinePos: { x: number; z: number };
+  extractionPos: { x: number; z: number };
+  minimapFoes: Array<{ x: number; z: number; isBoss: boolean }>;
   vhsBurstMs: number;
   isPaused: boolean;
   skills: SkillSlotState[];
@@ -208,9 +222,7 @@ interface VfxEntity {
 }
 
 export class GameEngine {
-  private canvas: HTMLCanvasElement;
   private world: ToonWorld3D;
-  private atlas = new SpriteAtlas();
   private audio = new AudioConductor();
   public readonly input = new InputController();
 
@@ -218,7 +230,8 @@ export class GameEngine {
   private riskTier = 0;
   private running = false;
   private menuPaused = false;
-  private rafId: number | null = null;
+  private cancelNextFrame: (() => void) | null = null;
+  private consecutiveFrameErrors = 0;
   private lastTs = 0;
   private simTime = 0;
 
@@ -245,6 +258,9 @@ export class GameEngine {
 
   private shrineIgnited = false;
   private shrineSurgeRemaining = 0;
+  private emberTickTimer = 0;
+  private lastPulseBeatIdx = -1;
+  private treeBonuses: SkillTreeBonusSummary = evaluateSkillTreeBonuses([]);
 
   private skillRanks: Record<CoreSkillId, number> = {
     GlitchBolt: 1,
@@ -297,29 +313,20 @@ export class GameEngine {
 
   private onHudUpdate: (hud: HudSnapshot) => void;
   private onRunFinished: (summary: RunResultSummary) => void;
-  private onAtlasReady?: (lilbotDataUrl: string | null) => void;
+  private onFatalError?: (msg: string) => void;
   private cleanupInput: (() => void) | null = null;
   private hudTick = 0;
 
   constructor(
-    canvas: HTMLCanvasElement,
+    mountTarget: HTMLElement,
     onHudUpdate: (hud: HudSnapshot) => void,
     onRunFinished: (summary: RunResultSummary) => void,
-    onAtlasReady?: (lilbotDataUrl: string | null) => void,
+    onFatalError?: (msg: string) => void,
   ) {
-    this.canvas = canvas;
-    this.world = new ToonWorld3D(canvas);
     this.onHudUpdate = onHudUpdate;
     this.onRunFinished = onRunFinished;
-    this.onAtlasReady = onAtlasReady;
-
-    this.atlas.preloadAll(() => {
-      this.onAtlasReady?.(this.atlas.getDataUrl('lilbot'));
-    });
-  }
-
-  public getSpriteDataUrl(key: SpriteKey): string | null {
-    return this.atlas.getDataUrl(key);
+    this.onFatalError = onFatalError;
+    this.world = new ToonWorld3D(mountTarget, onFatalError);
   }
 
   public startRun(track: TrackManifest, riskTier: number): void {
@@ -331,9 +338,16 @@ export class GameEngine {
     this.simTime = 0;
 
     this.world.loadBiome(track.trackId);
-    const layout = getBiomeLayout(track.trackId);
-    this.heroX = layout.spawnPos.x;
-    this.heroZ = layout.spawnPos.z;
+    const meta = getTrackCombatMeta(track.trackId);
+    const startResolved = resolveWorldPositionForTrack(
+      track.trackId,
+      meta.spawnPos.x,
+      meta.spawnPos.z,
+      meta.spawnPos.x,
+      meta.spawnPos.z,
+    );
+    this.heroX = startResolved.x;
+    this.heroZ = startResolved.z;
     this.heroYaw = Math.PI * 0.5;
     this.heroSpeedNorm = 0;
     this.heroAttackTimer = 0;
@@ -357,6 +371,7 @@ export class GameEngine {
     this.toastTimer = 0;
     this.shrineIgnited = false;
     this.shrineSurgeRemaining = 0;
+    this.treeBonuses = evaluateSkillTreeBonuses(prog.unlockedTreeNodes ?? []);
 
     // Exclusive Starter Rune emphasis while preserving full Magic Spend + Physical Siphon duality
     const starter = prog.starterRune;
@@ -406,6 +421,8 @@ export class GameEngine {
     this.shakeMag = 0.35;
     this.vhsBurstMs = 240;
     this.spawnTimer = 0.4;
+    this.emberTickTimer = 0.25;
+    this.lastPulseBeatIdx = -1;
     this.miniBossSpawned = false;
     this.mainBossSpawned = false;
     this.enemies = [];
@@ -415,9 +432,12 @@ export class GameEngine {
 
     this.cleanupInput = this.input.attach(() => this.triggerBeatBoost());
     this.audio.startTrack(track.audioUrl, track.bpm, track.durationSec);
+    this.consecutiveFrameErrors = 0;
     this.lastTs = performance.now();
     this.emitHud();
-    this.loop(this.lastTs);
+    // Schedule frame 1 after browser finishes painting the arena container
+    const firstId = window.requestAnimationFrame(this.loop);
+    this.cancelNextFrame = () => window.cancelAnimationFrame(firstId);
   }
 
   private getActiveMythics(): MythicPowerId[] {
@@ -451,9 +471,14 @@ export class GameEngine {
   }
 
   private getSkillMod(skillId: CoreSkillId): SynergyEffectSpec {
+    const tb = this.treeBonuses;
+    const isMagic = CORE_SKILLS[skillId].school === 'Magic';
     const agg: SynergyEffectSpec = {
-      dmgPct: 0,
-      cdrPct: 0,
+      dmgPct: tb.allSkillDmgPct + (tb.skillDmgPct[skillId] ?? 0),
+      cdrPct:
+        tb.allSkillCdrPct +
+        (tb.skillCdrPct[skillId] ?? 0) +
+        (isMagic ? tb.magicCdrPct : 0),
       extraProj: 0,
       pierce: 0,
       siphonBonus: 0,
@@ -486,15 +511,19 @@ export class GameEngine {
 
   public computeStats(): ComputedStats {
     const grid = evaluateBackpackGrid(this.satchel);
-    let attackPower = 18 + (this.runLevel - 1) * 3 + grid.bonusAtk;
-    let critChance = 6 + grid.bonusCritChance + this.traitRanks.CritCascade * 7;
-    let maxHp = 120 + (this.runLevel - 1) * 8 + grid.bonusMaxHp + this.traitRanks.ObsidianPlate * 24;
-    let maxMp = 80 + grid.bonusMaxMp + this.traitRanks.OverclockedCapacitor * 20;
+    const tb = this.treeBonuses;
+    let attackPower = 18 + (this.runLevel - 1) * 3 + grid.bonusAtk + tb.attackPower;
+    let critChance = 6 + grid.bonusCritChance + this.traitRanks.CritCascade * 7 + tb.critChance;
+    let maxHp =
+      120 + (this.runLevel - 1) * 8 + grid.bonusMaxHp + this.traitRanks.ObsidianPlate * 24 + tb.maxHp;
+    let maxMp = 80 + grid.bonusMaxMp + this.traitRanks.OverclockedCapacitor * 20 + tb.maxMp;
     let moveSpeed =
-      11.0 * (1 + (this.traitRanks.StaticStride * 10 + grid.bonusSpeedPct) / 100);
-    let siphonPerHit = 11 + grid.bonusSiphon + this.traitRanks.SiphonEdge * 4;
-    let armorPct = grid.bonusArmorPct + this.traitRanks.ObsidianPlate * 6;
-    const pickupRadius = 5.2 * (1 + this.traitRanks.BroadcastMagnet * 0.35);
+      11.0 *
+      (1 + (this.traitRanks.StaticStride * 10 + grid.bonusSpeedPct + tb.moveSpeedPct) / 100);
+    let siphonPerHit = 11 + grid.bonusSiphon + this.traitRanks.SiphonEdge * 4 + tb.siphonPerHit;
+    let armorPct = grid.bonusArmorPct + this.traitRanks.ObsidianPlate * 6 + tb.armorPct;
+    const pickupRadius =
+      5.2 * (1 + this.traitRanks.BroadcastMagnet * 0.35 + tb.pickupRadiusPct / 100);
 
     attackPower = Math.round(attackPower * (1 + this.traitRanks.CritCascade * 0.12));
 
@@ -597,10 +626,10 @@ export class GameEngine {
   }
 
   public igniteRiskShrine(): void {
-    const layout = getBiomeLayout(this.track.trackId);
+    const meta = getTrackCombatMeta(this.track.trackId);
     if (this.shrineIgnited) return;
-    const dist = Math.hypot(this.heroX - layout.shrine.x, this.heroZ - layout.shrine.z);
-    if (dist > layout.shrine.interactRadius) return;
+    const dist = Math.hypot(this.heroX - meta.shrine.x, this.heroZ - meta.shrine.z);
+    if (dist > meta.shrine.interactRadius) return;
 
     this.shrineIgnited = true;
     this.shrineSurgeRemaining = 14.0;
@@ -608,7 +637,7 @@ export class GameEngine {
     this.shakeMag = 0.8;
     this.vhsBurstMs = 340;
     this.audio.playSfx('boss');
-    this.spawnVfx('boost', layout.shrine.x, layout.shrine.z, 0, 9.5, 0.45, 0xd946ef);
+    this.spawnVfx('boost', meta.shrine.x, meta.shrine.z, 0, 9.5, 0.45, 0xd946ef);
 
     const def = ITEM_CATALOG.overclock_heart_core;
     const inst: ItemInstance = {
@@ -826,7 +855,10 @@ export class GameEngine {
     const st = this.computeStats();
     const onBeat = this.audio.isOnBeat();
     const mult = onBeat ? 1.3 : 1.0;
-    const cdMult = Math.max(0.55, 1 - this.traitRanks.StaticStride * 0.08);
+    const cdMult = Math.max(
+      0.45,
+      1 - this.traitRanks.StaticStride * 0.08 - this.treeBonuses.boostCdrPct / 100,
+    );
     this.boostCooldown = this.boostMaxCooldown * cdMult;
     this.mp = Math.min(st.maxMp, this.mp + 26 * mult);
     this.shakeMag = onBeat ? 0.55 : 0.32;
@@ -890,23 +922,39 @@ export class GameEngine {
 
   private loop = (ts: number) => {
     if (!this.running) return;
-    const dt = Math.min(0.05, Math.max(0.001, (ts - this.lastTs) / 1000));
-    this.lastTs = ts;
+    const now = typeof ts === 'number' && Number.isFinite(ts) ? ts : performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastTs) / 1000));
+    this.lastTs = now;
 
-    if (!this.menuPaused && !this.levelUpChoices) {
-      this.step(dt);
-    } else {
-      this.render();
+    try {
+      if (!this.menuPaused && !this.levelUpChoices) {
+        this.step(dt);
+      } else {
+        this.render();
+      }
+      this.consecutiveFrameErrors = 0;
+    } catch (err) {
+      console.error('GameEngine frame error:', err);
+      this.consecutiveFrameErrors += 1;
+      if (this.consecutiveFrameErrors >= 3) {
+        this.stop();
+        this.onFatalError?.(
+          err instanceof Error ? err.message : 'Arena render loop encountered a fatal error.',
+        );
+        return;
+      }
     }
 
-    this.rafId = window.requestAnimationFrame(this.loop);
+    if (this.running) {
+      this.cancelNextFrame = this.world.scheduleNextFrame(this.loop);
+    }
   };
 
   private step(dt: number): void {
     this.simTime += dt;
     this.audio.tick(dt);
     const st = this.computeStats();
-    const layout = getBiomeLayout(this.track.trackId);
+    const layout = getLevelLayout(this.track.trackId);
 
     if (this.invulnTimer > 0) this.invulnTimer = Math.max(0, this.invulnTimer - dt);
     if (this.heroAttackTimer > 0) this.heroAttackTimer = Math.max(0, this.heroAttackTimer - dt);
@@ -924,10 +972,33 @@ export class GameEngine {
       if (this.activeBuffs[i].remainingSec <= 0) this.activeBuffs.splice(i, 1);
     }
 
-    const mpRegen = 3.0 + this.traitRanks.OverclockedCapacitor * 1.4;
+    const mpRegen = 3.0 + this.traitRanks.OverclockedCapacitor * 1.4 + this.treeBonuses.mpRegenPerSec;
     this.mp = Math.min(st.maxMp, this.mp + mpRegen * dt);
 
-    // 1. Player Movement across Multi-Biome Terrain
+    // 1. Player Movement across Multi-Tiered Handcrafted Terrain + Biome Hazards
+    let hazardSpeedMult = 1.0;
+    let pullX = 0;
+    let pullZ = 0;
+    if (layout.mistVents) {
+      for (const vent of layout.mistVents) {
+        if (Math.hypot(this.heroX - vent.x, this.heroZ - vent.y) <= vent.radius) {
+          hazardSpeedMult = Math.min(hazardSpeedMult, 0.78);
+        }
+      }
+    }
+    if (layout.gravityWells) {
+      for (const gw of layout.gravityWells) {
+        const gdx = gw.x - this.heroX;
+        const gdz = gw.y - this.heroZ;
+        const gd = Math.hypot(gdx, gdz);
+        if (gd > 0.35 && gd < gw.radius) {
+          const strength = (1 - gd / gw.radius) * gw.pullStrength * 0.45;
+          pullX += (gdx / gd) * strength;
+          pullZ += (gdz / gd) * strength;
+        }
+      }
+    }
+
     const mv = this.input.getMoveVector();
     const mag = Math.hypot(mv.x, mv.z);
     this.heroSpeedNorm = Math.min(1, mag);
@@ -936,13 +1007,122 @@ export class GameEngine {
     }
     const resolved = resolveWorldPositionForTrack(
       this.track.trackId,
-      this.heroX + mv.x * st.moveSpeed * dt,
-      this.heroZ + mv.z * st.moveSpeed * dt,
+      this.heroX + (mv.x * st.moveSpeed * hazardSpeedMult + pullX) * dt,
+      this.heroZ + (mv.z * st.moveSpeed * hazardSpeedMult + pullZ) * dt,
       this.heroX,
       this.heroZ,
     );
     this.heroX = resolved.x;
     this.heroZ = resolved.z;
+
+    // 1b. Scattered Arena Hazards: Periodic Molten Ember Grates
+    if (layout.emberGrates && layout.emberGrates.length > 0) {
+      this.emberTickTimer -= dt;
+      if (this.emberTickTimer <= 0) {
+        this.emberTickTimer = 0.45;
+        for (const grate of layout.emberGrates) {
+          const cyclePos = (this.simTime + grate.phaseOffset) % grate.cycleSec;
+          const isErupting = cyclePos < grate.cycleSec * 0.36;
+          if (!isErupting) continue;
+
+          if (Math.hypot(this.heroX - grate.x, this.heroZ - grate.y) <= 44) {
+            this.spawnVfx(
+              'ember',
+              grate.x,
+              grate.y,
+              0,
+              Math.max(grate.halfW, grate.halfH) * 1.35,
+              0.32,
+              0xf97316,
+            );
+          }
+
+          for (const e of this.enemies) {
+            if (
+              Math.abs(e.x - grate.x) <= grate.halfW + 0.55 &&
+              Math.abs(e.z - grate.y) <= grate.halfH + 0.55
+            ) {
+              this.damageEnemy(e, 14);
+            }
+          }
+
+          if (
+            this.invulnTimer <= 0 &&
+            Math.abs(this.heroX - grate.x) <= grate.halfW &&
+            Math.abs(this.heroZ - grate.y) <= grate.halfH
+          ) {
+            const scorch = Math.max(2, Math.round(6 * (1 - st.armorPct / 100)));
+            this.hp = Math.max(0, this.hp - scorch);
+            this.invulnTimer = 0.55;
+            this.shakeMag = Math.max(this.shakeMag, 0.28);
+            if (this.hp <= 0) {
+              this.finishRun(false, false);
+              return;
+            }
+          }
+        }
+      }
+    }
+
+    // 1c. Beat-Synced Arcane Pulse Traps (radial shockwave + knockback on downbeats)
+    if (layout.arcanePulseTraps && layout.arcanePulseTraps.length > 0) {
+      const beatIdx = Math.floor((this.audio.getTime() * this.track.bpm) / 60);
+      if (beatIdx !== this.lastPulseBeatIdx && beatIdx > 0) {
+        this.lastPulseBeatIdx = beatIdx;
+        for (const trap of layout.arcanePulseTraps) {
+          if ((beatIdx + trap.phaseOffset) % trap.periodBeats !== 0) continue;
+
+          if (Math.hypot(this.heroX - trap.x, this.heroZ - trap.y) <= 50) {
+            this.spawnVfx('rift', trap.x, trap.y, 0, trap.radius * 1.9, 0.36, 0x22e5ff);
+          }
+
+          for (const e of this.enemies) {
+            const dx = e.x - trap.x;
+            const dz = e.z - trap.y;
+            const dist = Math.hypot(dx, dz);
+            if (dist <= trap.radius) {
+              this.damageEnemy(e, 22, 0.6);
+              const invD = 1 / Math.max(0.4, dist);
+              const pushed = resolveWorldPositionForTrack(
+                this.track.trackId,
+                e.x + dx * invD * 2.6,
+                e.z + dz * invD * 2.6,
+                e.x,
+                e.z,
+                e.isBoss ? 0.95 : 0.68,
+              );
+              e.x = pushed.x;
+              e.z = pushed.z;
+            }
+          }
+
+          const hdx = this.heroX - trap.x;
+          const hdz = this.heroZ - trap.y;
+          const hDist = Math.hypot(hdx, hdz);
+          if (this.invulnTimer <= 0 && hDist <= trap.radius * 0.65) {
+            const shock = Math.max(2, Math.round(8 * (1 - st.armorPct / 100)));
+            this.hp = Math.max(0, this.hp - shock);
+            this.invulnTimer = 0.55;
+            this.shakeMag = Math.max(this.shakeMag, 0.36);
+            this.vhsBurstMs = Math.max(this.vhsBurstMs, 140);
+            const invH = 1 / Math.max(0.4, hDist);
+            const knocked = resolveWorldPositionForTrack(
+              this.track.trackId,
+              this.heroX + hdx * invH * 1.8,
+              this.heroZ + hdz * invH * 1.8,
+              this.heroX,
+              this.heroZ,
+            );
+            this.heroX = knocked.x;
+            this.heroZ = knocked.z;
+            if (this.hp <= 0) {
+              this.finishRun(false, false);
+              return;
+            }
+          }
+        }
+      }
+    }
 
     // 2. Spawning synced to song progress
     const progress = this.audio.getProgress();
@@ -1077,30 +1257,53 @@ export class GameEngine {
       }
       if (e.hitFlash > 0) e.hitFlash = Math.max(0, e.hitFlash - dt);
       if (e.slowTimer > 0) e.slowTimer = Math.max(0, e.slowTimer - dt);
-
-      let goalX = this.heroX;
-      let goalZ = this.heroZ;
-      if (layout.bridgeWaypoints) {
-        const thr = layout.bridgeWaypoints.riverThreshold;
-        if ((e.x < -thr && this.heroX > thr) || (e.x > thr && this.heroX < -thr)) {
-          const nDist = Math.abs(e.z - layout.bridgeWaypoints.northZ);
-          const sDist = Math.abs(e.z - layout.bridgeWaypoints.southZ);
-          goalX = this.heroX > 0 ? thr + 2.5 : -(thr + 2.5);
-          goalZ = nDist <= sDist ? layout.bridgeWaypoints.northZ : layout.bridgeWaypoints.southZ;
+      if (layout.mistVents) {
+        for (const vent of layout.mistVents) {
+          if (Math.hypot(e.x - vent.x, e.z - vent.y) <= vent.radius) {
+            e.slowTimer = Math.max(e.slowTimer, 0.35);
+            break;
+          }
         }
       }
 
-      const dx = goalX - e.x;
-      const dz = goalZ - e.z;
-      const d = Math.max(0.01, Math.hypot(dx, dz));
-      e.facingYaw = Math.atan2(dx, dz);
+      // 6. Enemies Update (Handcrafted Room-Graph BFS Routing + Obstacle Avoidance)
+      const heroRoom = findNearestRoom(this.heroX, this.heroZ, layout.rooms);
+      let goalX = this.heroX;
+      let goalZ = this.heroZ;
+      const directBlocked = doesSegmentCrossAnyBarrier(e.x, e.z, this.heroX, this.heroZ, layout);
+      if (directBlocked && heroRoom) {
+        const foeRoom = findNearestRoom(e.x, e.z, layout.rooms);
+        if (foeRoom && foeRoom.id !== heroRoom.id) {
+          const wp = getNextRoomWaypoint(foeRoom.id, heroRoom.id, layout.rooms);
+          if (wp) {
+            goalX = wp.cx;
+            goalZ = wp.cy;
+          }
+        }
+      }
+
+      const rawDx = goalX - e.x;
+      const rawDz = goalZ - e.z;
+      const rawD = Math.max(0.01, Math.hypot(rawDx, rawDz));
+      const steered = applyObstacleAvoidance(
+        e.x,
+        e.z,
+        rawDx / rawD,
+        rawDz / rawD,
+        e.isBoss ? 0.95 : 0.72,
+        layout.obstacles,
+        layout.riverZones,
+        layout.bridgeSpans,
+      );
+      e.facingYaw = Math.atan2(steered.dirX, steered.dirY);
       const spd = e.speed * (e.slowTimer > 0 ? 0.65 : 1.0);
       const nextPos = resolveWorldPositionForTrack(
         this.track.trackId,
-        e.x + (dx / d) * spd * dt,
-        e.z + (dz / d) * spd * dt,
+        e.x + steered.dirX * spd * dt,
+        e.z + steered.dirY * spd * dt,
         e.x,
         e.z,
+        e.isBoss ? 0.95 : 0.68,
       );
       e.x = nextPos.x;
       e.z = nextPos.z;
@@ -1398,31 +1601,31 @@ export class GameEngine {
 
   private spawnStandardEnemy(progress: number): void {
     const { x, z } = pickSafeEnemySpawnForTrack(this.track.trackId, this.heroX, this.heroZ);
-    const layout = getBiomeLayout(this.track.trackId);
+    const meta = getTrackCombatMeta(this.track.trackId);
     const seals = this.getSealMultipliers();
     const riskScale = (1 + this.riskTier * 0.45 + progress * 0.55) * seals.hpMult;
 
     const roll = Math.random();
-    let spriteKey: SpriteKey = layout.foeSprites[0];
+    let spriteKey: SpriteKey = meta.foeSprites[0];
     let name = 'Doomscroll Drone';
     let baseHp = 26;
     let speed = 3.9;
     let dmg = 10;
 
     if (roll > 0.72) {
-      spriteKey = layout.foeSprites[2];
+      spriteKey = meta.foeSprites[2];
       name = 'Moderation Brute';
       baseHp = 56;
       speed = 2.85;
       dmg = 16;
     } else if (roll > 0.46) {
-      spriteKey = layout.foeSprites[1];
+      spriteKey = meta.foeSprites[1];
       name = 'Bot-Farm Cultist';
       baseHp = 33;
       speed = 3.3;
       dmg = 12;
     } else if (roll > 0.25) {
-      spriteKey = layout.foeSprites[3];
+      spriteKey = meta.foeSprites[3];
       name = 'Tavern Barrel-Bot';
       baseHp = 24;
       speed = 4.9;
@@ -1448,7 +1651,7 @@ export class GameEngine {
   }
 
   private spawnBoss(kind: 'mini' | 'main'): void {
-    const layout = getBiomeLayout(this.track.trackId);
+    const meta = getTrackCombatMeta(this.track.trackId);
     const seals = this.getSealMultipliers();
     const riskScale = (1 + this.riskTier * 0.55) * seals.hpMult;
     this.audio.playSfx('boss');
@@ -1457,10 +1660,18 @@ export class GameEngine {
 
     if (kind === 'mini') {
       const hp = Math.round(240 * riskScale);
+      const pos = resolveWorldPositionForTrack(
+        this.track.trackId,
+        meta.miniBossSpawn.x,
+        meta.miniBossSpawn.z,
+        meta.miniBossSpawn.x,
+        meta.miniBossSpawn.z,
+        1.0,
+      );
       this.enemies.push({
         id: this.nextEntityId++,
-        x: layout.miniBossSpawn.x,
-        z: layout.miniBossSpawn.z,
+        x: pos.x,
+        z: pos.z,
         hp,
         maxHp: hp,
         speed: 4.1 * seals.spdMult,
@@ -1478,10 +1689,18 @@ export class GameEngine {
     } else {
       const useEncore = this.riskTier >= 1;
       const hp = Math.round(460 * riskScale);
+      const pos = resolveWorldPositionForTrack(
+        this.track.trackId,
+        meta.mainBossSpawn.x,
+        meta.mainBossSpawn.z,
+        meta.mainBossSpawn.x,
+        meta.mainBossSpawn.z,
+        1.1,
+      );
       this.enemies.push({
         id: this.nextEntityId++,
-        x: layout.mainBossSpawn.x,
-        z: layout.mainBossSpawn.z,
+        x: pos.x,
+        z: pos.z,
         hp,
         maxHp: hp,
         speed: 3.45 * seals.spdMult,
@@ -1719,11 +1938,14 @@ export class GameEngine {
   }
 
   private render(): void {
+    const layout = getLevelLayout(this.track.trackId);
     const units: RenderUnit[] = [];
+    const heroElev = getElevationAtWorld(this.heroX, this.heroZ, layout);
 
     units.push({
       id: 1,
       x: this.heroX,
+      y: heroElev,
       z: this.heroZ,
       spriteKey: 'hero',
       facingYaw: this.heroYaw,
@@ -1738,6 +1960,7 @@ export class GameEngine {
     units.push({
       id: 2,
       x: lx,
+      y: Math.max(heroElev, getElevationAtWorld(lx, lz, layout)),
       z: lz,
       spriteKey: 'lilbot',
       facingYaw: this.heroYaw,
@@ -1751,6 +1974,7 @@ export class GameEngine {
       units.push({
         id: pk.id,
         x: pk.x,
+        y: getElevationAtWorld(pk.x, pk.z, layout),
         z: pk.z,
         spriteKey: pk.spriteKey,
         facingYaw: 0,
@@ -1765,6 +1989,7 @@ export class GameEngine {
       units.push({
         id: e.id,
         x: e.x,
+        y: getElevationAtWorld(e.x, e.z, layout),
         z: e.z,
         spriteKey: e.spriteKey,
         facingYaw: e.facingYaw,
@@ -1781,6 +2006,7 @@ export class GameEngine {
         id: p.id,
         kind: p.vfxKind,
         x: p.x,
+        y: getElevationAtWorld(p.x, p.z, layout),
         z: p.z,
         angle: Math.atan2(p.vz, p.vx),
         scale: p.scale,
@@ -1793,8 +2019,13 @@ export class GameEngine {
         id: v.id,
         kind: v.kind,
         x: v.x,
+        y: getElevationAtWorld(v.x, v.z, layout),
         z: v.z,
         originX: v.originX,
+        originY:
+          v.originX !== undefined && v.originZ !== undefined
+            ? getElevationAtWorld(v.originX, v.originZ, layout)
+            : undefined,
         originZ: v.originZ,
         angle: v.angle,
         scale: v.scale,
@@ -1806,7 +2037,7 @@ export class GameEngine {
     this.world.syncEntities(units, vfxDescriptors, this.simTime, this.shrineIgnited);
     const bossActive = this.enemies.some((e) => e.isBoss);
     this.world.renderFrame(
-      this.canvas,
+      this.world.getCanvas(),
       this.heroX,
       this.heroZ,
       this.shakeMag,
@@ -1814,11 +2045,15 @@ export class GameEngine {
       this.audio.getBeatWave(),
       this.audio.getProgress(),
       bossActive,
+      heroElev,
+      this.audio.getTime(),
+      this.track.bpm,
     );
   }
 
   private emitHud(): void {
-    const layout = getBiomeLayout(this.track.trackId);
+    const layout = getLevelLayout(this.track.trackId);
+    const meta = getTrackCombatMeta(this.track.trackId);
     const st = this.computeStats();
     const gridSummary = evaluateBackpackGrid(this.satchel);
     const progress = this.audio.getProgress();
@@ -1846,8 +2081,9 @@ export class GameEngine {
     }));
     const nearRiskShrine =
       !this.shrineIgnited &&
-      Math.hypot(this.heroX - layout.shrine.x, this.heroZ - layout.shrine.z) <=
-        layout.shrine.interactRadius;
+      Math.hypot(this.heroX - meta.shrine.x, this.heroZ - meta.shrine.z) <=
+        meta.shrine.interactRadius;
+    const heroElevation = getElevationAtWorld(this.heroX, this.heroZ, layout);
 
     this.onHudUpdate({
       hp: Math.ceil(this.hp),
@@ -1872,9 +2108,16 @@ export class GameEngine {
       isColdOpen,
       heckleTitle,
       heckleBody,
+      trackId: this.track.trackId,
       trackCode: this.track.tapeCode,
       channel: this.track.channel,
       trackTitle: this.track.title,
+      heroX: this.heroX,
+      heroZ: this.heroZ,
+      heroElevation,
+      shrinePos: { x: meta.shrine.x, z: meta.shrine.z },
+      extractionPos: { x: meta.extractionPos.x, z: meta.extractionPos.z },
+      minimapFoes: this.enemies.map((e) => ({ x: e.x, z: e.z, isBoss: e.isBoss })),
       vhsBurstMs: this.vhsBurstMs,
       isPaused: this.menuPaused || this.levelUpChoices !== null,
       skills,
@@ -1959,9 +2202,9 @@ export class GameEngine {
 
   public stop(): void {
     this.running = false;
-    if (this.rafId !== null) {
-      window.cancelAnimationFrame(this.rafId);
-      this.rafId = null;
+    if (this.cancelNextFrame) {
+      this.cancelNextFrame();
+      this.cancelNextFrame = null;
     }
     this.cleanupInput?.();
     this.cleanupInput = null;
@@ -1971,6 +2214,5 @@ export class GameEngine {
   public dispose(): void {
     this.stop();
     this.world.dispose();
-    this.atlas.dispose();
   }
 }

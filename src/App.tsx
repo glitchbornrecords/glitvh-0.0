@@ -1,9 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import startupKeyArtUrl from './assets/art/startup_keyart_v4.jpg';
+import titleKeyArtUrl from './assets/images/glitchborn_title_keyart_1796372800573.jpg';
 import { GameEngine, HudSnapshot, RunResultSummary } from './combat/GameEngine';
 import { SpriteAtlas, SpriteKey } from './core/SpriteAtlas';
 import { BOUNTY_CATALOG } from './data/bounties';
 import { FORGE_RECIPES, ITEM_CATALOG, ItemInstance } from './data/items';
+import {
+  SKILL_TREE_NODE_MAP,
+  canUnlockSkillTreeNode,
+  evaluateSkillTreeBonuses,
+} from './data/skillTree';
 import { ACT_1_TRACKS, FEED_KING_TRACK, TrackManifest } from './data/tracks';
 import { canPlaceOnGrid, findFirstFit } from './engine/BackpackGrid';
 import {
@@ -33,8 +38,11 @@ export const App: React.FC = () => {
   const [lilbotUrl, setLilbotUrl] = useState<string | null>(null);
   const [activeMenu, setActiveMenu] = useState<ActiveMenuTab>(null);
   const [stickVis, setStickVis] = useState({ active: false, ax: 0, ay: 0, kx: 0, ky: 0 });
+  const [launchError, setLaunchError] = useState<string | null>(null);
 
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [launchAttempt, setLaunchAttempt] = useState(0);
+
+  const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<GameEngine | null>(null);
   const sharedAtlasRef = useRef<SpriteAtlas | null>(null);
   const pendingLaunchRef = useRef<{ track: TrackManifest; risk: number } | null>(null);
@@ -57,10 +65,13 @@ export const App: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (screen !== 'playing' || !canvasRef.current) return;
-    if (!engineRef.current) {
-      engineRef.current = new GameEngine(
-        canvasRef.current,
+    if (screen !== 'playing' || !canvasHostRef.current) return;
+
+    let engine: GameEngine | null = null;
+    try {
+      setLaunchError(null);
+      engine = new GameEngine(
+        canvasHostRef.current,
         (h) => {
           setHud(h);
           if (engineRef.current) {
@@ -73,18 +84,33 @@ export const App: React.FC = () => {
           setSummary(res);
           setScreen('summary');
         },
-        (lilbot) => {
-          if (lilbot) setLilbotUrl(lilbot);
+        (fatalMsg) => {
+          setLaunchError(fatalMsg);
         },
       );
-    }
-    const req = pendingLaunchRef.current;
-    if (req) {
-      pendingLaunchRef.current = null;
+      engineRef.current = engine;
+      const req = pendingLaunchRef.current ?? {
+        track: ACT_1_TRACKS[selectedTrackIdx] ?? FEED_KING_TRACK,
+        risk: selectedRisk,
+      };
       setActiveMenu(null);
-      engineRef.current.startRun(req.track, req.risk);
+      engine.startRun(req.track, req.risk);
+    } catch (err) {
+      setLaunchError(
+        err instanceof Error ? err.message : 'Unable to initialize 3D WebGL arena.',
+      );
     }
-  }, [screen]);
+
+    return () => {
+      if (engine) {
+        engine.dispose();
+      }
+      if (engineRef.current === engine) {
+        engineRef.current = null;
+      }
+      setHud(null);
+    };
+  }, [screen, launchAttempt]);
 
   useEffect(() => {
     if (screen !== 'playing') return;
@@ -129,14 +155,21 @@ export const App: React.FC = () => {
     setScreen('playing');
   };
 
-  const handleStartupEnter = () => {
+  const handleStartupPlay = () => {
     const cur = loadProgress();
     setProgress(cur);
     if (cur.tutorialPhase === 'cold_open') {
       launchTrack(ACT_1_TRACKS[0], 0);
     } else {
-      setScreen('hub');
+      const track = ACT_1_TRACKS[selectedTrackIdx] ?? FEED_KING_TRACK;
+      launchTrack(track, selectedRisk);
     }
+  };
+
+  const handleOpenSanctuary = () => {
+    const cur = loadProgress();
+    setProgress(cur);
+    setScreen('hub');
   };
 
   const handleAbortToHub = () => {
@@ -318,58 +351,90 @@ export const App: React.FC = () => {
     });
   };
 
+  const unlockHubTreeNode = (nodeId: string) => {
+    const node = SKILL_TREE_NODE_MAP[nodeId];
+    if (!node) return;
+    updateSavedProgress((cur) => {
+      const check = canUnlockSkillTreeNode(nodeId, cur.unlockedTreeNodes, cur.skillPoints);
+      if (!check.ok) return cur;
+      return {
+        ...cur,
+        skillPoints: cur.skillPoints - node.spCost,
+        unlockedTreeNodes: [...cur.unlockedTreeNodes, nodeId],
+      };
+    });
+  };
+
+  const resetHubTreeNodes = () => {
+    updateSavedProgress((cur) => {
+      if (cur.unlockedTreeNodes.length === 0) return cur;
+      const summary = evaluateSkillTreeBonuses(cur.unlockedTreeNodes);
+      return {
+        ...cur,
+        skillPoints: cur.skillPoints + summary.spentSp,
+        unlockedTreeNodes: [],
+      };
+    });
+  };
+
   const resolveSpriteUrl = (key: string): string | null =>
-    engineRef.current?.getSpriteDataUrl(key as SpriteKey) ??
-    sharedAtlasRef.current?.getDataUrl(key as SpriteKey) ??
-    null;
+    sharedAtlasRef.current?.getDataUrl(key as SpriteKey) ?? null;
 
   if (screen === 'startup') {
     return (
-      <div className="flex h-full w-full items-center justify-center bg-[#06040b] p-3 sm:p-5">
-        <div className="vcr-tv-chassis flex h-full w-full max-w-6xl flex-col rounded-3xl p-2.5 sm:p-4">
-          <div className="mb-2 flex items-center justify-between px-2 font-mono text-[10px] font-bold text-[#94A3B8]">
-            <div className="flex items-center gap-2">
-              <span className="h-2.5 w-2.5 animate-pulse rounded-full bg-[#22E5FF] shadow-[0_0_8px_#22E5FF]" />
-              <span className="tracking-widest text-[#E2E8F0]">GLITCHBORN TELEVISION // VCR-900</span>
-            </div>
-            <span>VIDEO INPUT: CH-01 STATIC FEED</span>
-          </div>
+      <div
+        className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-[#06040b] bg-cover bg-[position:68%_center] sm:bg-center"
+        style={{ backgroundImage: `url(${titleKeyArtUrl})` }}
+      >
+        {/* Atmospheric Inked Vignette — preserves hero/Lilbot clarity while anchoring typography */}
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'linear-gradient(105deg, rgba(6,4,11,0.88) 0%, rgba(6,4,11,0.52) 44%, rgba(6,4,11,0.12) 75%, rgba(6,4,11,0.34) 100%), linear-gradient(180deg, rgba(6,4,11,0.45) 0%, transparent 32%, transparent 68%, rgba(6,4,11,0.92) 100%)',
+          }}
+        />
+        <div className="crt-scanlines pointer-events-none absolute inset-0 opacity-35" />
 
-          <div
-            className="vcr-crt-glass crt-scanlines relative flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl bg-cover bg-center p-5 sm:p-8"
-            style={{ backgroundImage: `url(${startupKeyArtUrl})` }}
+        {/* Title Lockup — Left-anchored in open sky space */}
+        <header className="relative z-10 flex flex-col items-start px-6 pt-10 sm:px-12 sm:pt-14">
+          <div className="h-[3px] w-14 bg-[#B347FF] shadow-[0_0_12px_rgba(179,71,255,0.9)]" />
+          <h1
+            className="mt-4 font-display text-4xl font-black uppercase leading-[0.94] tracking-[0.06em] text-[#FAF5FF] sm:text-6xl lg:text-7xl"
+            style={{
+              textShadow: '0 6px 0 #09090D, 0 14px 32px rgba(0,0,0,0.95)',
+            }}
           >
-            <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#05030a] via-[#070410]/45 to-[#05030a]/65" />
-
-            {/* Top VCR OSD Strip */}
-            <div className="relative z-10 flex items-center justify-between font-mono text-xs font-black text-[#4ADE80]">
-              <span>▶ PLAY · SP · CH-01</span>
-              <span className="text-[#22E5FF]">TAPE LOCKED: FEED KING</span>
-            </div>
-
-            {/* Bottom Title Lockup & VCR Eject/Play Button */}
-            <div className="relative z-10 mx-auto flex w-full max-w-3xl flex-col items-center text-center">
-              <h1 className="font-display text-4xl font-black tracking-wider text-[#FAF5FF] drop-shadow-[0_6px_18px_rgba(0,0,0,0.95)] sm:text-6xl">
-                CRYPT EXTRACTOR
-              </h1>
-              <div className="mt-1 font-serif text-lg font-black tracking-[0.38em] text-[#D8B4FE] drop-shadow-[0_4px_12px_rgba(179,71,255,0.85)] sm:text-xl">
-                GLITCHBORN
-              </div>
-              <p className="mt-2 max-w-xl text-xs font-medium text-[#E2E8F0] drop-shadow sm:text-sm">
-                4-Biome 3D Cel-Shaded Audio Roguelite · 6 Magic + 3 Siphon Skills · 10 Mythic Powers · Spatial Glitch-Grid
-              </p>
-
-              <button
-                type="button"
-                onClick={handleStartupEnter}
-                className="gothic-btn mt-5 cursor-pointer rounded-xl bg-gradient-to-r from-[#9333EA] via-[#B347FF] to-[#7E22CE] px-10 py-3.5 font-display text-base font-black tracking-widest text-white shadow-[0_0_28px_rgba(179,71,255,0.65)]"
-              >
-                {progress.tutorialPhase === 'cold_open'
-                  ? '▶ PLAY COLD OPEN'
-                  : '▶ TUNE TO VCR SANCTUARY'}
-              </button>
-            </div>
+            CRYPT
+            <br />
+            EXTRACTOR
+          </h1>
+          <div
+            className="mt-2 font-serif text-base font-black uppercase tracking-[0.46em] text-[#D8B4FE] sm:text-xl"
+            style={{
+              textShadow: '0 3px 0 #09090D, 0 0 20px rgba(179,71,255,0.8)',
+            }}
+          >
+            GLITCHBORN
           </div>
+        </header>
+
+        {/* Primary Entry Actions — Clean, immediate, zero clutter */}
+        <div className="relative z-10 flex flex-col items-start gap-3 px-6 pb-10 sm:flex-row sm:items-center sm:gap-4 sm:px-12 sm:pb-14">
+          <button
+            type="button"
+            onClick={handleStartupPlay}
+            className="gothic-btn w-full cursor-pointer rounded-xl bg-gradient-to-b from-[#A855F7] via-[#9333EA] to-[#6B21A8] px-12 py-4 font-display text-lg font-black tracking-[0.2em] text-white shadow-[4px_4px_0_#09090D,0_0_32px_rgba(168,85,247,0.5)] sm:w-auto"
+          >
+            PLAY
+          </button>
+          <button
+            type="button"
+            onClick={handleOpenSanctuary}
+            className="gothic-btn w-full cursor-pointer rounded-xl bg-[#120D1F]/90 px-8 py-4 font-serif text-sm font-black tracking-[0.22em] text-[#E9D5FF] backdrop-blur-sm sm:w-auto"
+          >
+            SANCTUARY
+          </button>
         </div>
       </div>
     );
@@ -378,14 +443,40 @@ export const App: React.FC = () => {
   if (screen === 'playing') {
     return (
       <div className="relative h-full w-full select-none overflow-hidden bg-[#06040b]">
-        <canvas
-          ref={canvasRef}
-          className="block h-full w-full touch-none"
+        <div
+          ref={canvasHostRef}
+          className="h-full w-full touch-none"
           onPointerDown={(e) => engineRef.current?.input.onPointerDown(e.pointerId, e.clientX, e.clientY)}
           onPointerMove={(e) => engineRef.current?.input.onPointerMove(e.pointerId, e.clientX, e.clientY)}
           onPointerUp={(e) => engineRef.current?.input.onPointerUp(e.pointerId)}
           onPointerCancel={(e) => engineRef.current?.input.onPointerUp(e.pointerId)}
         />
+        {launchError && (
+          <div className="absolute inset-0 z-40 flex items-center justify-center bg-[#06040b]/95 p-6">
+            <GlitchFrame accent="crimson" className="w-full max-w-md p-6 text-center">
+              <h2 className="font-display text-xl font-black text-[#FDA4AF]">
+                ARENA INITIALIZATION FAILED
+              </h2>
+              <p className="mt-2 font-mono text-xs text-[#E2E8F0]">{launchError}</p>
+              <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={() => setLaunchAttempt((n) => n + 1)}
+                  className="gothic-btn flex-1 cursor-pointer rounded-xl bg-gradient-to-b from-[#B347FF] to-[#7E22CE] py-3 font-serif text-sm font-black tracking-wider text-white"
+                >
+                  RETRY ARENA
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScreen('hub')}
+                  className="gothic-btn flex-1 cursor-pointer rounded-xl bg-[#191428] py-3 font-serif text-sm font-black tracking-wider text-[#E9D5FF]"
+                >
+                  SANCTUARY
+                </button>
+              </div>
+            </GlitchFrame>
+          </div>
+        )}
         {hud && (
           <>
             <HudOverlay
@@ -490,6 +581,8 @@ export const App: React.FC = () => {
         onEquipBagItem={equipHubBagItem}
         onSalvageBagItem={salvageHubBagItem}
         onForgeRecipe={forgeHubRecipe}
+        onUnlockTreeNode={unlockHubTreeNode}
+        onResetTreeNodes={resetHubTreeNodes}
         onLaunchTrack={launchTrack}
         onReplayColdOpen={replayColdOpen}
         getSpriteDataUrl={resolveSpriteUrl}

@@ -22,6 +22,7 @@ import {
 import { GRID_COLS, GRID_ROWS, getOccupiedCells } from '../engine/BackpackGrid';
 import { GlitchFrame, SpriteSheetIcon } from './GlitchFrame';
 import { ActiveMenuTab } from './HudOverlay';
+import { RuneSkillTreeBoard } from './RuneSkillTreeBoard';
 
 interface GameMenusProps {
   activeMenu: ActiveMenuTab;
@@ -59,13 +60,14 @@ export const GameMenus: React.FC<GameMenusProps> = ({
   onAbortRun,
 }) => {
   const [satchelTab, setSatchelTab] = useState<'grid' | 'forge'>('grid');
+  const [skillsTab, setSkillsTab] = useState<'arsenal' | 'tree'>('arsenal');
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [selectedBestiaryId, setSelectedBestiaryId] = useState<string>(FEED_KING_BESTIARY[0].id);
 
   // 1. LEVEL-UP SYNERGY DRAFT MODAL
   if (hud.levelUpChoices && hud.levelUpChoices.length > 0) {
     return (
-      <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-4 backdrop-blur-[3px]">
+      <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06040b]/88 p-4">
         <div className="flex w-full max-w-3xl flex-col items-center gap-4">
           <div className="parchment-panel rounded-xl px-8 py-3 text-center">
             <div className="font-mono text-[10px] font-black tracking-[0.25em] text-[#5C3A21]">
@@ -170,7 +172,7 @@ export const GameMenus: React.FC<GameMenusProps> = ({
   const unplacedItems = hud.satchel.filter((it) => it.originX < 0 || it.originY < 0);
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/78 p-3 backdrop-blur-[3px] sm:p-6">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#06040b]/88 p-3 sm:p-6">
       {/* 2. CHARACTER SHEET [C] */}
       {activeMenu === 'sheet' && (
         <GlitchFrame accent="violet" className="max-h-[90vh] w-full max-w-3xl overflow-y-auto p-5">
@@ -579,90 +581,124 @@ export const GameMenus: React.FC<GameMenusProps> = ({
         </GlitchFrame>
       )}
 
-      {/* 4. 9-SKILL ARSENAL & MYTHIC POWERS [K] */}
+      {/* 4. 9-SKILL ARSENAL, MYTHIC POWERS & 53-NODE RUNE TREE [K] */}
       {activeMenu === 'skills' && (
         <GlitchFrame accent="cyan" className="max-h-[90vh] w-full max-w-4xl overflow-y-auto p-5">
           <MenuHeader
             tag={`SP: ${hud.skillPoints} · SLOTS: ${ownedSkillCount}/${MAX_ACTIVE_SKILLS} · SYNERGIES: ${hud.activeSynergies.length} · MYTHICS: ${hud.activeMythics.length}`}
-            title="6 MAGIC + 3 PHYSICAL ARSENAL & MYTHIC POWERS"
+            title="6 MAGIC + 3 PHYSICAL ARSENAL & RUNE TREE"
             onClose={onCloseMenu}
           />
-          {hud.activeMythics.length > 0 && (
-            <div className="mt-3 flex flex-wrap gap-1.5">
-              {hud.activeMythics.map((mid) => {
-                const m = MYTHIC_POWERS[mid];
-                return (
-                  <span
-                    key={mid}
-                    className="rounded border border-[#F59E0B] bg-[#241438] px-2.5 py-1 font-mono text-[10px] font-bold"
-                    style={{ color: m.accent }}
-                  >
-                    ★ MYTHIC ACTIVE: {m.name} ({m.targetSkill})
-                  </span>
-                );
-              })}
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSkillsTab('arsenal')}
+              className={`gothic-btn cursor-pointer whitespace-nowrap rounded-lg px-3.5 py-1.5 font-mono text-[10.5px] font-black ${
+                skillsTab === 'arsenal' ? 'bg-[#22E5FF] text-[#09090D]' : 'bg-[#161124] text-[#CBD5E1]'
+              }`}
+            >
+              ACTIVE ARSENAL ({ownedSkillCount}/{MAX_ACTIVE_SKILLS})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSkillsTab('tree')}
+              className={`gothic-btn cursor-pointer whitespace-nowrap rounded-lg px-3.5 py-1.5 font-mono text-[10.5px] font-black ${
+                skillsTab === 'tree' ? 'bg-[#B347FF] text-white' : 'bg-[#161124] text-[#CBD5E1]'
+              }`}
+            >
+              RUNE TREE ({hud.progressData.unlockedTreeNodes.length}/53 ACTIVE)
+            </button>
+          </div>
+
+          {skillsTab === 'tree' ? (
+            <div className="mt-3.5">
+              <RuneSkillTreeBoard
+                unlockedNodes={hud.progressData.unlockedTreeNodes}
+                availableSp={hud.skillPoints}
+                starterRune={hud.progressData.starterRune}
+                readOnly
+              />
             </div>
-          )}
-          <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-            {ALL_CORE_SKILL_IDS.map((sid) => {
-              const def = CORE_SKILLS[sid];
-              const state = hud.skills.find((s) => s.id === sid);
-              const rk = state?.rank ?? 0;
-              const atCapLock = rk === 0 && ownedSkillCount >= MAX_ACTIVE_SKILLS;
-              const canUpgrade = hud.skillPoints > 0 && rk < def.maxRank && !atCapLock;
-              return (
-                <div
-                  key={sid}
-                  className="flex flex-col justify-between rounded-xl border bg-[#0B0914] p-3"
-                  style={{ borderColor: rk > 0 ? def.accent : '#252038' }}
-                >
-                  <div>
-                    <div className="flex items-center gap-2.5">
-                      <SpriteSheetIcon
-                        sheet="vfx"
-                        col={def.iconCell.col}
-                        row={def.iconCell.row}
-                        sizePx={42}
-                      />
+          ) : (
+            <>
+              {hud.activeMythics.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-1.5">
+                  {hud.activeMythics.map((mid) => {
+                    const m = MYTHIC_POWERS[mid];
+                    return (
+                      <span
+                        key={mid}
+                        className="rounded border border-[#F59E0B] bg-[#241438] px-2.5 py-1 font-mono text-[10px] font-bold"
+                        style={{ color: m.accent }}
+                      >
+                        ★ MYTHIC ACTIVE: {m.name} ({m.targetSkill})
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
+              <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {ALL_CORE_SKILL_IDS.map((sid) => {
+                  const def = CORE_SKILLS[sid];
+                  const state = hud.skills.find((s) => s.id === sid);
+                  const rk = state?.rank ?? 0;
+                  const atCapLock = rk === 0 && ownedSkillCount >= MAX_ACTIVE_SKILLS;
+                  const canUpgrade = hud.skillPoints > 0 && rk < def.maxRank && !atCapLock;
+                  return (
+                    <div
+                      key={sid}
+                      className="flex flex-col justify-between rounded-xl border bg-[#0B0914] p-3"
+                      style={{ borderColor: rk > 0 ? def.accent : '#252038' }}
+                    >
                       <div>
-                        <div className="font-serif text-sm font-bold text-[#FAF5FF]">
-                          {def.name}
+                        <div className="flex items-center gap-2.5">
+                          <SpriteSheetIcon
+                            sheet="vfx"
+                            col={def.iconCell.col}
+                            row={def.iconCell.row}
+                            sizePx={42}
+                          />
+                          <div>
+                            <div className="font-serif text-sm font-bold text-[#FAF5FF]">
+                              {def.name}
+                            </div>
+                            <div className="font-mono text-[9.5px]" style={{ color: def.accent }}>
+                              {def.school.toUpperCase()} · {def.mpCost} MP · CD {def.baseCooldown}s
+                            </div>
+                          </div>
                         </div>
-                        <div className="font-mono text-[9.5px]" style={{ color: def.accent }}>
-                          {def.school.toUpperCase()} · {def.mpCost} MP · CD {def.baseCooldown}s
-                        </div>
+                        <p className="mt-2 text-[11px] leading-snug text-[#CBD5E1]">{def.summary}</p>
+                      </div>
+
+                      <div className="mt-2.5 flex items-center justify-between border-t border-[#1E1930] pt-2">
+                        <span className="font-mono text-[11px] font-bold text-[#E9D5FF]">
+                          RANK {rk} / {def.maxRank}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={!canUpgrade}
+                          onClick={() => onSpendSkillPoint(sid)}
+                          className={`gothic-btn cursor-pointer rounded-md px-2.5 py-1 font-mono text-[9.5px] font-black ${
+                            canUpgrade
+                              ? 'bg-[#22E5FF] text-[#09090D]'
+                              : 'bg-[#171224] text-[#64748B]'
+                          }`}
+                        >
+                          {atCapLock
+                            ? '5/5 CAP'
+                            : rk >= def.maxRank
+                              ? 'MAXED'
+                              : rk === 0
+                                ? 'UNLOCK (1 PT)'
+                                : 'UPGRADE (1 PT)'}
+                        </button>
                       </div>
                     </div>
-                    <p className="mt-2 text-[11px] leading-snug text-[#CBD5E1]">{def.summary}</p>
-                  </div>
-
-                  <div className="mt-2.5 flex items-center justify-between border-t border-[#1E1930] pt-2">
-                    <span className="font-mono text-[11px] font-bold text-[#E9D5FF]">
-                      RANK {rk} / {def.maxRank}
-                    </span>
-                    <button
-                      type="button"
-                      disabled={!canUpgrade}
-                      onClick={() => onSpendSkillPoint(sid)}
-                      className={`gothic-btn cursor-pointer rounded-md px-2.5 py-1 font-mono text-[9.5px] font-black ${
-                        canUpgrade
-                          ? 'bg-[#22E5FF] text-[#09090D]'
-                          : 'bg-[#171224] text-[#64748B]'
-                      }`}
-                    >
-                      {atCapLock
-                        ? '5/5 CAP'
-                        : rk >= def.maxRank
-                          ? 'MAXED'
-                          : rk === 0
-                            ? 'UNLOCK (1 PT)'
-                            : 'UPGRADE (1 PT)'}
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </GlitchFrame>
       )}
 

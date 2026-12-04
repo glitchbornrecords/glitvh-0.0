@@ -1,4 +1,3 @@
-import * as THREE from 'three';
 import heroLilbotUrl from '../assets/art/hero_lilbot_canon_v2.jpg';
 import foesT1Url from '../assets/art/t1_feed_king_foes_canon_v2.jpg';
 import bossesT1Url from '../assets/art/t1_feed_king_bosses_canon_v2.jpg';
@@ -76,7 +75,6 @@ const ATLAS_SPECS: Record<SpriteKey, AtlasCellSpec> = {
   pickup_xp: { url: pickupsUrl, cols: 4, rows: 2, col: 0, row: 0, keyMode: 'obsidian' },
   pickup_shard: { url: pickupsUrl, cols: 4, rows: 2, col: 1, row: 0, keyMode: 'obsidian' },
 
-  // Hand-Painted Inked Architectural Landmarks (#FFFFFF plates)
   prop_extraction_arch: { url: propsPortalShrineUrl, cols: 3, rows: 2, col: 0, row: 0, keyMode: 'white' },
   prop_risk_shrine: { url: propsPortalShrineUrl, cols: 3, rows: 2, col: 2, row: 0, keyMode: 'white' },
   prop_ossuary_well: { url: propsArchWellUrl, cols: 2, rows: 2, col: 1, row: 0, keyMode: 'white' },
@@ -86,6 +84,11 @@ const ATLAS_SPECS: Record<SpriteKey, AtlasCellSpec> = {
   prop_brazier: { url: propsSpiresBraziersUrl, cols: 2, rows: 2, col: 1, row: 1, keyMode: 'white' },
   prop_forge_anvil: { url: propsForgeAltarUrl, cols: 2, rows: 2, col: 0, row: 1, keyMode: 'white' },
 };
+
+// Module-scoped shared caches so StrictMode mounts & restarts never re-download or re-slice portraits
+const sharedImages = new Map<string, HTMLImageElement>();
+const pendingImageUrls = new Set<string>();
+const sharedDataUrls = new Map<SpriteKey, string>();
 
 function keyWhiteEdgeFlood(canvas: HTMLCanvasElement): void {
   const ctx = canvas.getContext('2d');
@@ -134,15 +137,6 @@ function keyWhiteEdgeFlood(canvas: HTMLCanvasElement): void {
     if (y < h - 1) push(idx + w);
   }
 
-  for (let i = 0; i < w * h; i += 1) {
-    if (visited[i]) continue;
-    const p = i * 4;
-    const minC = Math.min(d[p], d[p + 1], d[p + 2]);
-    if (minC > 210 && Math.max(d[p], d[p + 1], d[p + 2]) - minC < 22) {
-      d[p + 3] = Math.round(d[p + 3] * 0.4);
-    }
-  }
-
   ctx.putImageData(img, 0, 0);
 }
 
@@ -163,121 +157,136 @@ function keyDarkAlpha(canvas: HTMLCanvasElement, cutoff: number): void {
   ctx.putImageData(img, 0, 0);
 }
 
-function createProceduralFallback(key: SpriteKey): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 128;
-  const ctx = c.getContext('2d');
-  if (!ctx) return c;
-  ctx.fillStyle = key.startsWith('vfx') ? '#b347ff' : '#22e5ff';
-  ctx.strokeStyle = '#09090d';
-  ctx.lineWidth = 6;
-  ctx.beginPath();
-  ctx.arc(64, 64, 42, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
-  return c;
+function slicePortraitDataUrl(key: SpriteKey, img: HTMLImageElement): string | null {
+  const spec = ATLAS_SPECS[key];
+  if (!spec || !img.naturalWidth || !img.naturalHeight) return null;
+
+  const cw = Math.floor(img.naturalWidth / spec.cols);
+  const ch = Math.floor(img.naturalHeight / spec.rows);
+  const padX = Math.floor(cw * 0.02);
+  const padY = Math.floor(ch * 0.02);
+  const targetW = 192;
+  const targetH = Math.max(128, Math.round(targetW * (ch / Math.max(1, cw))));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  ctx.drawImage(
+    img,
+    spec.col * cw + padX,
+    spec.row * ch + padY,
+    cw - padX * 2,
+    ch - padY * 2,
+    0,
+    0,
+    targetW,
+    targetH,
+  );
+  if (spec.keyMode === 'white') {
+    keyWhiteEdgeFlood(canvas);
+  } else if (spec.keyMode === 'black') {
+    keyDarkAlpha(canvas, 14);
+  } else {
+    keyDarkAlpha(canvas, 22);
+  }
+
+  const url = canvas.toDataURL('image/png');
+  sharedDataUrls.set(key, url);
+  return url;
 }
 
+/**
+ * Lightweight, lazy UI portrait atlas.
+ * Only preloads Lilbot's sheet eagerly; all bestiary/menu portraits slice on demand
+ * at 192px so startup & gameplay never experience main-thread PNG-encoding stalls.
+ */
 export class SpriteAtlas {
-  private textures = new Map<SpriteKey, THREE.CanvasTexture>();
-  private dataUrls = new Map<SpriteKey, string>();
-  private loadedImages = new Map<string, HTMLImageElement>();
-  private loadingStarted = false;
+  private disposed = false;
 
   public preloadAll(onReady?: () => void): void {
-    if (this.loadingStarted) {
+    const cachedLilbot = sharedDataUrls.get('lilbot');
+    if (cachedLilbot) {
       onReady?.();
       return;
     }
-    this.loadingStarted = true;
 
-    const urls = Array.from(new Set(Object.values(ATLAS_SPECS).map((s) => s.url)));
-    let remaining = urls.length;
-
-    const finishOne = () => {
-      remaining -= 1;
-      if (remaining <= 0) {
-        this.sliceAll();
-        onReady?.();
+    const ensureSheet = (url: string, cb?: () => void) => {
+      if (sharedImages.has(url)) {
+        cb?.();
+        return;
       }
-    };
-
-    for (const url of urls) {
+      if (pendingImageUrls.has(url)) {
+        if (cb) {
+          const check = () => {
+            if (this.disposed) return;
+            if (sharedImages.has(url)) cb();
+            else if (pendingImageUrls.has(url)) window.setTimeout(check, 60);
+          };
+          window.setTimeout(check, 60);
+        }
+        return;
+      }
+      pendingImageUrls.add(url);
       const img = new Image();
       img.onload = () => {
-        this.loadedImages.set(url, img);
-        finishOne();
+        pendingImageUrls.delete(url);
+        sharedImages.set(url, img);
+        if (!this.disposed) cb?.();
       };
-      img.onerror = finishOne;
+      img.onerror = () => {
+        pendingImageUrls.delete(url);
+      };
       img.src = url;
-    }
-  }
+    };
 
-  private sliceAll(): void {
-    (Object.keys(ATLAS_SPECS) as SpriteKey[]).forEach((key) => {
-      const spec = ATLAS_SPECS[key];
-      const img = this.loadedImages.get(spec.url);
-      let canvas: HTMLCanvasElement;
-      if (img && img.naturalWidth > 0) {
-        const cw = Math.floor(img.naturalWidth / spec.cols);
-        const ch = Math.floor(img.naturalHeight / spec.rows);
-        const padX = Math.floor(cw * 0.02);
-        const padY = Math.floor(ch * 0.02);
-        canvas = document.createElement('canvas');
-        canvas.width = 384;
-        canvas.height = Math.max(256, Math.round(384 * (ch / cw)));
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(
-            img,
-            spec.col * cw + padX,
-            spec.row * ch + padY,
-            cw - padX * 2,
-            ch - padY * 2,
-            0,
-            0,
-            canvas.width,
-            canvas.height,
-          );
-          if (spec.keyMode === 'white') {
-            keyWhiteEdgeFlood(canvas);
-          } else if (spec.keyMode === 'black') {
-            keyDarkAlpha(canvas, 14);
-          } else {
-            keyDarkAlpha(canvas, 22);
-          }
-        }
-      } else {
-        canvas = createProceduralFallback(key);
+    // Load only the compact hero/Lilbot sheet eagerly for HUD heckles & wakeup modal
+    ensureSheet(heroLilbotUrl, () => {
+      const img = sharedImages.get(heroLilbotUrl);
+      if (img && !sharedDataUrls.has('lilbot')) {
+        slicePortraitDataUrl('lilbot', img);
       }
-
-      const tex = new THREE.CanvasTexture(canvas);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.minFilter = THREE.LinearFilter;
-      tex.magFilter = THREE.LinearFilter;
-      tex.needsUpdate = true;
-      this.textures.set(key, tex);
-
-      if (
-        !key.startsWith('vfx_') &&
-        !key.startsWith('pickup_')
-      ) {
-        this.dataUrls.set(key, canvas.toDataURL('image/png'));
-      }
+      onReady?.();
     });
-  }
 
-  public getTexture(key: SpriteKey): THREE.CanvasTexture | null {
-    return this.textures.get(key) ?? null;
+    // Warm enemy/boss portrait sheets quietly in background without blocking or slicing until opened
+    window.setTimeout(() => {
+      if (this.disposed) return;
+      ensureSheet(foesT1Url);
+      ensureSheet(bossesT1Url);
+    }, 1500);
   }
 
   public getDataUrl(key: SpriteKey): string | null {
-    return this.dataUrls.get(key) ?? null;
+    const cached = sharedDataUrls.get(key);
+    if (cached) return cached;
+
+    const spec = ATLAS_SPECS[key];
+    if (!spec) return null;
+    const img = sharedImages.get(spec.url);
+    if (img && img.naturalWidth > 0) {
+      return slicePortraitDataUrl(key, img);
+    }
+
+    // Trigger lazy sheet download if user opened a menu before background warm completed
+    if (!pendingImageUrls.has(spec.url)) {
+      pendingImageUrls.add(spec.url);
+      const nextImg = new Image();
+      nextImg.onload = () => {
+        pendingImageUrls.delete(spec.url);
+        sharedImages.set(spec.url, nextImg);
+      };
+      nextImg.onerror = () => {
+        pendingImageUrls.delete(spec.url);
+      };
+      nextImg.src = spec.url;
+    }
+    return null;
   }
 
   public dispose(): void {
-    for (const tex of this.textures.values()) tex.dispose();
-    this.textures.clear();
+    this.disposed = true;
   }
 }

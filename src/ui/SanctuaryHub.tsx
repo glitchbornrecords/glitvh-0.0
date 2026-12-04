@@ -33,6 +33,7 @@ import {
   isTrackUnlocked,
 } from '../meta/progression';
 import { GlitchFrame, SpriteSheetIcon } from './GlitchFrame';
+import { RuneSkillTreeBoard } from './RuneSkillTreeBoard';
 import { VcrChannelDef, VcrTvFrame } from './VcrTvFrame';
 
 interface SanctuaryHubProps {
@@ -49,6 +50,8 @@ interface SanctuaryHubProps {
   onEquipBagItem: (instanceId: string) => void;
   onSalvageBagItem: (instanceId: string) => void;
   onForgeRecipe: (recipeId: string) => void;
+  onUnlockTreeNode: (nodeId: string) => void;
+  onResetTreeNodes: () => void;
   onLaunchTrack: (track: TrackManifest, risk: number) => void;
   onReplayColdOpen: () => void;
   getSpriteDataUrl: (key: string) => string | null;
@@ -68,11 +71,14 @@ export const SanctuaryHub: React.FC<SanctuaryHubProps> = ({
   onEquipBagItem,
   onSalvageBagItem,
   onForgeRecipe,
+  onUnlockTreeNode,
+  onResetTreeNodes,
   onLaunchTrack,
   onReplayColdOpen,
   getSpriteDataUrl,
 }) => {
   const [channel, setChannel] = useState('deck');
+  const [runeBoardView, setRuneBoardView] = useState<'tree' | 'arsenal'>('tree');
   const [selectedBagId, setSelectedBagId] = useState<string | null>(null);
   const [selectedBestiaryId, setSelectedBestiaryId] = useState(FEED_KING_BESTIARY[0].id);
 
@@ -117,7 +123,12 @@ export const SanctuaryHub: React.FC<SanctuaryHubProps> = ({
   const channels: VcrChannelDef[] = [
     { id: 'deck', code: 'CH-01', label: 'TAPE DECK' },
     { id: 'bag', code: 'CH-02', label: 'GLITCH-GRID BAG', badge: `${hydratedSatchel.length}` },
-    { id: 'skills', code: 'CH-03', label: 'SKILLS & MYTHICS' },
+    {
+      id: 'skills',
+      code: 'CH-03',
+      label: 'RUNE TREE & MYTHICS',
+      badge: progress.skillPoints > 0 ? `+${progress.skillPoints}` : undefined,
+    },
     {
       id: 'bounties',
       code: 'CH-04',
@@ -496,101 +507,168 @@ export const SanctuaryHub: React.FC<SanctuaryHubProps> = ({
             </div>
           )}
 
-          {/* CH-03: 6 MAGIC SKILLS + 3 PHYSICAL 0-MP SIPHON SKILLS + ALL 10 MYTHIC POWERS + TACTICALS */}
+          {/* CH-03: 53-ENTRY TIER 1-4 RUNE SKILL TREE + 6 MAGIC / 3 SIPHON + 10 MYTHICS + 4 TACTICALS */}
           {channel === 'skills' && (
             <div className="artifact-panel artifact-rune-board space-y-3.5 p-3.5">
-              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-                <div className="rounded-xl border border-[#2C2442] bg-[#0B0914] p-3">
-                  <div className="font-mono text-[10px] font-black tracking-widest text-[#C084FC]">
-                    ARCANE MAGIC POOL (6 SKILLS · SPEND MP · {MAX_ACTIVE_SKILLS}-SKILL CAP)
-                  </div>
-                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {magicSkills.map((sid) => {
-                      const sk = CORE_SKILLS[sid];
-                      return (
-                        <div key={sid} className="flex items-start gap-2 rounded-lg border border-[#1E1930] bg-[#120E1E] p-2">
-                          <SpriteSheetIcon sheet="vfx" col={sk.iconCell.col} row={sk.iconCell.row} sizePx={32} />
-                          <div>
-                            <div className="font-serif text-xs font-bold text-[#FAF5FF]">{sk.name}</div>
-                            <div className="font-mono text-[9px]" style={{ color: sk.accent }}>
-                              {sk.mpCost} MP · CD {sk.baseCooldown}s
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+              {/* CH-03 Segmented Mode Switcher */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setRuneBoardView('tree')}
+                    className={`gothic-btn cursor-pointer whitespace-nowrap rounded-lg px-3.5 py-1.5 font-mono text-[10.5px] font-black ${
+                      runeBoardView === 'tree'
+                        ? 'bg-[#B347FF] text-white'
+                        : 'bg-[#140F24] text-[#CBD5E1]'
+                    }`}
+                  >
+                    TIER 1–4 RUNE TREE (53 NODES)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRuneBoardView('arsenal')}
+                    className={`gothic-btn cursor-pointer whitespace-nowrap rounded-lg px-3.5 py-1.5 font-mono text-[10.5px] font-black ${
+                      runeBoardView === 'arsenal'
+                        ? 'bg-[#22E5FF] text-[#09090D]'
+                        : 'bg-[#140F24] text-[#CBD5E1]'
+                    }`}
+                  >
+                    ARSENAL, 10 MYTHICS & TACTICALS
+                  </button>
                 </div>
-
-                <div className="rounded-xl border border-[#2C2442] bg-[#0B0914] p-3">
-                  <div className="font-mono text-[10px] font-black tracking-widest text-[#F43F5E]">
-                    PHYSICAL 0-MP SIPHON POOL (3 SKILLS · RESTORE MP ON HIT)
-                  </div>
-                  <div className="mt-2 space-y-2">
-                    {physicalSkills.map((sid) => {
-                      const sk = CORE_SKILLS[sid];
-                      return (
-                        <div key={sid} className="flex items-center gap-2.5 rounded-lg border border-[#1E1930] bg-[#120E1E] p-2">
-                          <SpriteSheetIcon sheet="vfx" col={sk.iconCell.col} row={sk.iconCell.row} sizePx={32} />
-                          <div>
-                            <div className="font-serif text-xs font-bold text-[#FAF5FF]">{sk.name}</div>
-                            <div className="font-mono text-[9.5px] text-[#FDA4AF]">
-                              0 MP COST · SIPHONS MANA · {sk.summary}
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                <span className="font-mono text-[10px] font-bold text-[#C4B5FD]">
+                  MP DRAIN & 0-MP SIPHON · {MAX_ACTIVE_SKILLS}-SKILL CAP
+                </span>
               </div>
 
-              <div className="rounded-xl border border-[#F59E0B]/40 bg-[#0B0914] p-3">
-                <div className="font-mono text-[10px] font-black tracking-widest text-[#F59E0B]">
-                  10 MYTHIC SKILL POWERS (FORGE MYTHIC RELICS & CAPSTONES)
-                </div>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
-                  {ALL_MYTHIC_POWER_IDS.map((mid) => {
-                    const m = MYTHIC_POWERS[mid];
-                    const active = progress.unlockedMythicPowers.includes(mid);
-                    return (
-                      <div
-                        key={mid}
-                        className={`rounded-lg border p-2 ${
-                          active ? 'border-[#F59E0B] bg-[#1D132B]' : 'border-[#241E38] bg-[#100D18]'
-                        }`}
-                      >
-                        <div className="font-serif text-xs font-bold" style={{ color: m.accent }}>
-                          {m.name}
-                        </div>
-                        <div className="font-mono text-[8.5px] text-[#94A3B8]">
-                          {m.targetSkill}
-                        </div>
-                        <p className="mt-1 text-[10px] leading-snug text-[#CBD5E1]">{m.description}</p>
+              {runeBoardView === 'tree' ? (
+                <RuneSkillTreeBoard
+                  unlockedNodes={progress.unlockedTreeNodes}
+                  availableSp={progress.skillPoints}
+                  starterRune={progress.starterRune}
+                  onUnlockNode={onUnlockTreeNode}
+                  onResetTree={onResetTreeNodes}
+                />
+              ) : (
+                <>
+                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                    <div className="rounded-xl border border-[#2C2442] bg-[#0B0914] p-3">
+                      <div className="font-mono text-[10px] font-black tracking-widest text-[#C084FC]">
+                        ARCANE MAGIC POOL (6 SKILLS · SPEND MP · {MAX_ACTIVE_SKILLS}-SKILL CAP)
                       </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-[#22E5FF]/35 bg-[#090C16]/90 p-3">
-                <div className="font-mono text-[10px] font-black tracking-widest text-[#22E5FF]">
-                  TACTICAL BROADCAST ABILITIES (4 CORE PASSIVES)
-                </div>
-                <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                  {TACTICAL_ABILITIES.map((tac) => (
-                    <div key={tac.id} className="rounded-lg border border-[#1E293B] bg-[#0F1322] p-2">
-                      <div className="font-serif text-xs font-bold" style={{ color: tac.accent }}>
-                        {tac.title}
+                      <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {magicSkills.map((sid) => {
+                          const sk = CORE_SKILLS[sid];
+                          return (
+                            <div
+                              key={sid}
+                              className="flex items-start gap-2 rounded-lg border border-[#1E1930] bg-[#120E1E] p-2"
+                            >
+                              <SpriteSheetIcon
+                                sheet="vfx"
+                                col={sk.iconCell.col}
+                                row={sk.iconCell.row}
+                                sizePx={32}
+                              />
+                              <div>
+                                <div className="font-serif text-xs font-bold text-[#FAF5FF]">
+                                  {sk.name}
+                                </div>
+                                <div className="font-mono text-[9px]" style={{ color: sk.accent }}>
+                                  {sk.mpCost} MP · CD {sk.baseCooldown}s
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
-                      <div className="font-mono text-[9px] font-black text-[#E2E8F0]">
-                        {tac.effectLabel}
-                      </div>
-                      <p className="mt-0.5 text-[10px] leading-snug text-[#94A3B8]">{tac.description}</p>
                     </div>
-                  ))}
-                </div>
-              </div>
+
+                    <div className="rounded-xl border border-[#2C2442] bg-[#0B0914] p-3">
+                      <div className="font-mono text-[10px] font-black tracking-widest text-[#F43F5E]">
+                        PHYSICAL 0-MP SIPHON POOL (3 SKILLS · RESTORE MP ON HIT)
+                      </div>
+                      <div className="mt-2 space-y-2">
+                        {physicalSkills.map((sid) => {
+                          const sk = CORE_SKILLS[sid];
+                          return (
+                            <div
+                              key={sid}
+                              className="flex items-center gap-2.5 rounded-lg border border-[#1E1930] bg-[#120E1E] p-2"
+                            >
+                              <SpriteSheetIcon
+                                sheet="vfx"
+                                col={sk.iconCell.col}
+                                row={sk.iconCell.row}
+                                sizePx={32}
+                              />
+                              <div>
+                                <div className="font-serif text-xs font-bold text-[#FAF5FF]">
+                                  {sk.name}
+                                </div>
+                                <div className="font-mono text-[9.5px] text-[#FDA4AF]">
+                                  0 MP COST · SIPHONS MANA · {sk.summary}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[#F59E0B]/40 bg-[#0B0914] p-3">
+                    <div className="font-mono text-[10px] font-black tracking-widest text-[#F59E0B]">
+                      10 MYTHIC SKILL POWERS (FORGE MYTHIC RELICS & CAPSTONES)
+                    </div>
+                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+                      {ALL_MYTHIC_POWER_IDS.map((mid) => {
+                        const m = MYTHIC_POWERS[mid];
+                        const active = progress.unlockedMythicPowers.includes(mid);
+                        return (
+                          <div
+                            key={mid}
+                            className={`rounded-lg border p-2 ${
+                              active ? 'border-[#F59E0B] bg-[#1D132B]' : 'border-[#241E38] bg-[#100D18]'
+                            }`}
+                          >
+                            <div className="font-serif text-xs font-bold" style={{ color: m.accent }}>
+                              {m.name}
+                            </div>
+                            <div className="font-mono text-[8.5px] text-[#94A3B8]">
+                              {m.targetSkill}
+                            </div>
+                            <p className="mt-1 text-[10px] leading-snug text-[#CBD5E1]">
+                              {m.description}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-[#22E5FF]/35 bg-[#090C16]/90 p-3">
+                    <div className="font-mono text-[10px] font-black tracking-widest text-[#22E5FF]">
+                      TACTICAL BROADCAST ABILITIES (4 CORE PASSIVES)
+                    </div>
+                    <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                      {TACTICAL_ABILITIES.map((tac) => (
+                        <div key={tac.id} className="rounded-lg border border-[#1E293B] bg-[#0F1322] p-2">
+                          <div className="font-serif text-xs font-bold" style={{ color: tac.accent }}>
+                            {tac.title}
+                          </div>
+                          <div className="font-mono text-[9px] font-black text-[#E2E8F0]">
+                            {tac.effectLabel}
+                          </div>
+                          <p className="mt-0.5 text-[10px] leading-snug text-[#94A3B8]">
+                            {tac.description}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </>
+              )}
             </div>
           )}
 

@@ -4,6 +4,8 @@ export class AudioConductor {
   private bpm = 140;
   private durationSec = 98;
   private fallbackTime = 0;
+  private lastAudioTime = -1;
+  private audioStallSec = 0;
   private playing = false;
 
   public startTrack(url: string, bpm: number, durationSec: number): void {
@@ -11,6 +13,8 @@ export class AudioConductor {
     this.bpm = bpm;
     this.durationSec = Math.max(1, durationSec);
     this.fallbackTime = 0;
+    this.lastAudioTime = -1;
+    this.audioStallSec = 0;
     this.playing = true;
 
     try {
@@ -28,11 +32,27 @@ export class AudioConductor {
 
   public tick(dt: number): void {
     if (!this.playing) return;
-    if (this.audioEl && !this.audioEl.paused && Number.isFinite(this.audioEl.currentTime)) {
-      this.fallbackTime = this.audioEl.currentTime;
-    } else {
-      this.fallbackTime += dt;
+    const el = this.audioEl;
+    if (
+      el &&
+      !el.paused &&
+      el.readyState >= 2 &&
+      Number.isFinite(el.currentTime) &&
+      el.currentTime > 0.01
+    ) {
+      if (Math.abs(el.currentTime - this.lastAudioTime) > 1e-4) {
+        this.lastAudioTime = el.currentTime;
+        this.audioStallSec = 0;
+        this.fallbackTime = el.currentTime;
+        return;
+      }
+      this.audioStallSec += dt;
+      if (this.audioStallSec < 0.25) {
+        this.fallbackTime += dt;
+        return;
+      }
     }
+    this.fallbackTime += dt;
   }
 
   public getTime(): number {
@@ -141,6 +161,8 @@ export class AudioConductor {
 
   public stop(): void {
     this.playing = false;
+    this.lastAudioTime = -1;
+    this.audioStallSec = 0;
     if (this.audioEl) {
       this.audioEl.pause();
       this.audioEl.src = '';

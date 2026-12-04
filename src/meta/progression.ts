@@ -41,6 +41,7 @@ export interface PlayerProgress {
   activeRiskSeals: string[];
   claimedBountyIds: string[];
   unlockedMythicPowers: string[];
+  unlockedTreeNodes: string[];
   equippedBag: Record<EquipSlot, SerializedBagItem | null>;
   satchelBag: SerializedBagItem[];
   bountyStats: BountyStats;
@@ -91,6 +92,7 @@ export function createInitialProgress(): PlayerProgress {
     activeRiskSeals: [],
     claimedBountyIds: [],
     unlockedMythicPowers: ['PrismFracture', 'ReaperButcher'],
+    unlockedTreeNodes: [],
     equippedBag: {
       Weapon: serializeItem(startEq.Weapon),
       Armor: serializeItem(startEq.Armor),
@@ -131,6 +133,9 @@ export function loadProgress(): PlayerProgress {
       unlockedMythicPowers: Array.isArray(parsed.unlockedMythicPowers)
         ? parsed.unlockedMythicPowers
         : init.unlockedMythicPowers,
+      unlockedTreeNodes: Array.isArray(parsed.unlockedTreeNodes)
+        ? parsed.unlockedTreeNodes.filter((x): x is string => typeof x === 'string')
+        : [],
       equippedBag: parsed.equippedBag ?? init.equippedBag,
       satchelBag: Array.isArray(parsed.satchelBag) ? parsed.satchelBag : init.satchelBag,
       bountyStats: {

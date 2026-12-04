@@ -6,6 +6,7 @@ interface GlitchFrameProps {
   children: React.ReactNode;
   className?: string;
   accent?: 'violet' | 'cyan' | 'amber' | 'crimson' | 'none';
+  compact?: boolean;
 }
 
 const ACCENT_GRADIENTS: Record<NonNullable<GlitchFrameProps['accent']>, string> = {
@@ -23,6 +24,7 @@ export const GlitchFrame: React.FC<GlitchFrameProps> = ({
   children,
   className = '',
   accent = 'violet',
+  compact = false,
 }) => {
   return (
     <div className={`gothic-frame artifact-panel ${className}`}>
@@ -32,12 +34,32 @@ export const GlitchFrame: React.FC<GlitchFrameProps> = ({
         />
       )}
       {/* Sculpted gothic corner brackets & wrought-iron rivets */}
-      <span className="pointer-events-none absolute left-2 top-2 h-2.5 w-2.5 border-l-2 border-t-2 border-[#C084FC]/60" />
-      <span className="pointer-events-none absolute right-2 top-2 h-2.5 w-2.5 border-r-2 border-t-2 border-[#C084FC]/60" />
-      <span className="pointer-events-none absolute bottom-2 left-2 h-2.5 w-2.5 border-b-2 border-l-2 border-[#22E5FF]/50" />
-      <span className="pointer-events-none absolute bottom-2 right-2 h-2.5 w-2.5 border-b-2 border-r-2 border-[#22E5FF]/50" />
-      <span className="pointer-events-none absolute left-3 top-3 h-1.5 w-1.5 rounded-full border border-[#09090D] bg-[#8B7FA8]" />
-      <span className="pointer-events-none absolute right-3 top-3 h-1.5 w-1.5 rounded-full border border-[#09090D] bg-[#8B7FA8]" />
+      <span
+        className={`pointer-events-none absolute border-l-2 border-t-2 border-[#C084FC]/60 ${
+          compact ? 'left-1.5 top-1.5 h-2 w-2' : 'left-2 top-2 h-2.5 w-2.5'
+        }`}
+      />
+      <span
+        className={`pointer-events-none absolute border-r-2 border-t-2 border-[#C084FC]/60 ${
+          compact ? 'right-1.5 top-1.5 h-2 w-2' : 'right-2 top-2 h-2.5 w-2.5'
+        }`}
+      />
+      <span
+        className={`pointer-events-none absolute border-b-2 border-l-2 border-[#22E5FF]/50 ${
+          compact ? 'bottom-1.5 left-1.5 h-2 w-2' : 'bottom-2 left-2 h-2.5 w-2.5'
+        }`}
+      />
+      <span
+        className={`pointer-events-none absolute border-b-2 border-r-2 border-[#22E5FF]/50 ${
+          compact ? 'bottom-1.5 right-1.5 h-2 w-2' : 'bottom-2 right-2 h-2.5 w-2.5'
+        }`}
+      />
+      {!compact && (
+        <>
+          <span className="pointer-events-none absolute left-3 top-3 h-1.5 w-1.5 rounded-full border border-[#09090D] bg-[#8B7FA8]" />
+          <span className="pointer-events-none absolute right-3 top-3 h-1.5 w-1.5 rounded-full border border-[#09090D] bg-[#8B7FA8]" />
+        </>
+      )}
       {children}
     </div>
   );
