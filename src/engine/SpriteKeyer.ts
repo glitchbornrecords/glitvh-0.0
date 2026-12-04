@@ -486,6 +486,7 @@ export function extractKeyedSpriteCell(
   maxCellDim = 260,
   keyMode: SpriteKeyMode = 'black',
   whiteHoles: WhiteHoleMode = false,
+  cellInsetFrac = 0,
 ): HTMLCanvasElement | null {
   try {
     const iw = img.naturalWidth;
@@ -494,10 +495,12 @@ export function extractKeyedSpriteCell(
 
     const cellW = iw / cols;
     const cellH = ih / rows;
-    const sx = Math.floor(col * cellW);
-    const sy = Math.floor(row * cellH);
-    const sw = Math.max(1, Math.floor(cellW));
-    const sh = Math.max(1, Math.floor(cellH));
+    const insetX = Math.floor(cellW * Math.max(0, Math.min(0.15, cellInsetFrac)));
+    const insetY = Math.floor(cellH * Math.max(0, Math.min(0.15, cellInsetFrac)));
+    const sx = Math.floor(col * cellW) + insetX;
+    const sy = Math.floor(row * cellH) + insetY;
+    const sw = Math.max(1, Math.floor(cellW) - insetX * 2);
+    const sh = Math.max(1, Math.floor(cellH) - insetY * 2);
 
     // Key cell at native resolution BEFORE downscaling to prevent white/dark anti-aliased edge halos
     const off = document.createElement('canvas');

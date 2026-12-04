@@ -62,7 +62,21 @@ export type EnemyArchetype =
   | 'FluorescentShade'
   | 'CodeBlackMiniBoss'
   | 'WaitingRoomReaperBoss'
-  | 'ShatteredHeartMonsterBoss';
+  | 'ShatteredHeartMonsterBoss'
+  | 'PorcelainStalker'
+  | 'WindUpSoldier'
+  | 'JackInBoxMimic'
+  | 'StitchedPlushHorror'
+  | 'ClockworkMatronMiniBoss'
+  | 'PorcelainMatriarchBoss'
+  | 'GrandDollhouseMawEncoreBoss'
+  | 'CyberLabMonkey'
+  | 'SuitEnforcerApe'
+  | 'PsychonautScout'
+  | 'EmberCircuitDrake'
+  | 'SuitedSilverbackMiniBoss'
+  | 'DaBrigPsychonautBoss'
+  | 'DragonDeepWithinEncoreBoss';
 
 export type MythicPowerId =
   | 'PrismFracture'      // GlitchBolt: bolts split into 3 ricocheting shards on hit
@@ -282,15 +296,26 @@ export interface SongSectionDef {
   surgePackSize?: number;
 }
 
+export interface TrackDspLinks {
+  youtubeMusicUrl?: string;
+  youtubeVideoUrl?: string;
+  spotifyUrl?: string;
+  appleMusicUrl?: string;
+}
+
 export interface TrackLevelDef {
   trackId: string;
   index: number;
   displayName: string;
   archiveCode: string;
+  tapeCode?: string;
+  channelLabel?: string;
+  cassetteLabel?: string;
   subtitle: string;
   toneMode: 'SatireTechOccult' | 'SolemnHaunting';
   audioUrl: string;
   cutsceneUrl: string;
+  dspLinks?: TrackDspLinks;
   durationSec: number;
   bpm: number;
   sections: SongSectionDef[];
@@ -390,6 +415,10 @@ export interface TrackMasteryRecord {
   bestKills: number;
 }
 
+export type VhsFxMode = 'full' | 'reduced' | 'off';
+
+export type ThumbstickMode = 'fixed' | 'dynamic';
+
 export type ThumbstickSize = 'standard' | 'large' | 'xlarge';
 
 export const THUMBSTICK_METRICS: Record<
@@ -432,6 +461,16 @@ export interface BatchClaimSummary {
   abilitiesUnlocked: string[];
 }
 
+export type TutorialPhase = 'cold_open' | 'lilbot_wakeup' | 'complete';
+
+export type SanctuaryFeatureKey =
+  | 'satchel'
+  | 'constellation'
+  | 'lexicon'
+  | 'bounties'
+  | 'forge'
+  | 'portal';
+
 export interface PlayerProfile {
   schemaVersion: number;
   overallLevel: number;
@@ -445,6 +484,7 @@ export interface PlayerProfile {
   unlockedRiskTier?: number; // Legacy 0..3 progressive Rift level unlock (backward compat)
   unlockedRiskTierByTrack?: Record<string, number>; // Per-track 0..3 Rift level unlock
   firstBossExtractSeen?: boolean; // Triggers one-time highbrow utter disbelief verdict on first Main Boss kill + extract
+  firstBossClearedByTrack?: Record<string, boolean>; // True once a track's Main Boss has been defeated at least once (drives mandatory first-boss auto-extract)
   unlockedContractTier?: number; // 1..5 progressive stacked Rift Contract unlock
   activeRiskContracts?: RiskContractId[];
   selectedActiveBoost: ActiveBoostKind;
@@ -470,6 +510,29 @@ export interface PlayerProfile {
   screenShake: boolean;
   thumbstickSize?: ThumbstickSize;
   thumbstickScale?: number;
+  vhsFxMode?: VhsFxMode;
+  thumbstickMode?: ThumbstickMode;
+  equippedHeroSkin?: string;
+  equippedBotSkin?: string;
+  unlockedSkins?: string[];
+  tutorialPhase?: TutorialPhase;
+  unlockedSanctuaryFeatures?: SanctuaryFeatureKey[];
+  ownedSkus?: string[];
+  claimedQuestIds?: string[];
+  questStats?: Record<string, number>;
+  seasonModeEnabled?: boolean;
+  seasonLeaderboard?: Array<{
+    id: string;
+    dateIso: string;
+    trackId: string;
+    score: number;
+    kills: number;
+    loopNumber: number;
+    riskTier: number;
+    extracted: boolean;
+  }>;
+  rewardedAdsWatchedToday?: number;
+  rewardedAdsDateUtc?: string;
 }
 
 export interface HudSnapshot {
@@ -516,6 +579,15 @@ export interface HudSnapshot {
   combatLog: Array<{ id: number; text: string; color: string }>;
   obsidianWard?: number;
   momentumStacks?: number;
+  beatPulse?: number;
+  onBeatWindow?: boolean;
+  vhsBurstIntensity?: number;
+  tapeCode?: string;
+  channelLabel?: string;
+  isTrainingRun?: boolean;
+  trainingStepId?: 'move' | 'combat_mp' | 'boost_beat' | 'extract';
+  trainingPromptTitle?: string;
+  trainingPromptBody?: string;
   minimap: {
     playerX: number;
     playerY: number;
@@ -527,6 +599,17 @@ export interface HudSnapshot {
     shrines: Array<{ x: number; y: number; activated: boolean }>;
     chests: Array<{ x: number; y: number }>;
     extractionPortal?: { x: number; y: number; active: boolean; charge: number } | null;
+    rivers?: Array<Array<{ x: number; y: number }>>;
+    bridges?: Array<Array<{ x: number; y: number }>>;
+    obstacles?: Array<{
+      x: number;
+      y: number;
+      halfW: number;
+      halfH: number;
+      role?: string;
+      angleRad?: number;
+      radius?: number;
+    }>;
   };
 }
 

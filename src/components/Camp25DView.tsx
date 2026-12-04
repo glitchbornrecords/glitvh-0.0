@@ -1,14 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MessageSquare, X } from 'lucide-react';
+import { Home, Lock, MessageSquare, X } from 'lucide-react';
 import {
   BackpackItemInstance,
   BatchClaimCategory,
   BatchClaimSummary,
   PlayerProfile,
   RARITY_ORDER,
+  SanctuaryFeatureKey,
   overallXpForLevel,
 } from '../data/types';
+import { isFeatureUnlocked } from '../data/tutorialScript';
 import { TRACK_CATALOG } from '../data/tracks';
+import { getEpisodeByTrackId } from '../data/episodes';
 import {
   SKILL_TREE_NODES,
   getBackpackGridSize,
@@ -23,8 +26,8 @@ import {
   GlitchNpcDialogue,
   ProgressionReward,
 } from '../data/glitchLore';
-import { countUnclaimedTrackMastery, getUnlockedRiskTier } from '../data/longevity';
-import { findFirstFit, findMergeOpportunities } from '../engine/BackpackEngine';
+import { countUnclaimedTrackMastery, getUnlockedRiskTier, isTrackUnlocked } from '../data/longevity';
+import { findAllMergeOpportunities, findFirstFit } from '../engine/BackpackEngine';
 import {
   getGothicUnitSprite,
   GothicUnitKey,
@@ -46,6 +49,7 @@ interface Camp25DViewProps {
   profile: PlayerProfile;
   onUpdateProfile: (next: PlayerProfile) => void;
   onResetProfile: () => void;
+  onReplayTutorial?: () => void;
   onApplyInventoryAndGrant: (
     nextGrid: BackpackItemInstance[],
     nextStash: BackpackItemInstance[],
@@ -60,7 +64,27 @@ interface Camp25DViewProps {
   onClaimAllRewards: (category: BatchClaimCategory) => BatchClaimSummary;
   onUnequipAll: () => void;
   onLaunchRun: () => void;
+  onReturnTitle?: () => void;
   onPlayMergeSfx: () => void;
+}
+
+function tabToSanctuaryFeature(tab: CrawlerSheetTab): SanctuaryFeatureKey | null {
+  switch (tab) {
+    case 'pack':
+      return 'satchel';
+    case 'tree':
+      return 'constellation';
+    case 'lexicon':
+      return 'lexicon';
+    case 'bounties':
+      return 'bounties';
+    case 'forge':
+      return 'forge';
+    case 'portal':
+      return 'portal';
+    default:
+      return null;
+  }
 }
 
 interface CampStation {
@@ -244,23 +268,29 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
   profile,
   onUpdateProfile,
   onResetProfile,
+  onReplayTutorial,
   onApplyInventoryAndGrant,
   onClaimReward,
   onClaimAllRewards,
   onUnequipAll,
   onLaunchRun,
+  onReturnTitle,
   onPlayMergeSfx,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const campStickRef = useRef<TouchStickController>(new TouchStickController());
   const campStickBaseRef = useRef<HTMLDivElement | null>(null);
   const campStickKnobRef = useRef<HTMLDivElement | null>(null);
+  const profileRef = useRef<PlayerProfile>(profile);
+  profileRef.current = profile;
 
   const [openSheetTab, setOpenSheetTab] = useState<CrawlerSheetTab | null>(null);
   const [activeDialogue, setActiveDialogue] = useState<GlitchNpcDialogue | null>(null);
   const [dialogueReply, setDialogueReply] = useState<string | null>(null);
   const [showSettings, setShowSettings] = useState(false);
   const [nearbyStation, setNearbyStation] = useState<CampStation | null>(null);
+  const [lockedWhisper, setLockedWhisper] = useState<string | null>(null);
+  const lockedWhisperTimerRef = useRef<number | null>(null);
   const [ftueDismissed, setFtueDismissed] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem(SANCTUARY_FTUE_KEY) === '1';
@@ -268,6 +298,40 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
       return false;
     }
   });
+
+  useEffect(() => {
+    return () => {
+      if (lockedWhisperTimerRef.current !== null) {
+        window.clearTimeout(lockedWhisperTimerRef.current);
+        lockedWhisperTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const showLockedWhisper = () => {
+    setLockedWhisper('Complete Tape 01 Training Broadcast first');
+    if (lockedWhisperTimerRef.current !== null) {
+      window.clearTimeout(lockedWhisperTimerRef.current);
+    }
+    lockedWhisperTimerRef.current = window.setTimeout(() => {
+      lockedWhisperTimerRef.current = null;
+      setLockedWhisper(null);
+    }, 2400);
+  };
+
+  const isTabUnlocked = (tab: CrawlerSheetTab): boolean => {
+    const feat = tabToSanctuaryFeature(tab);
+    return feat ? isFeatureUnlocked(profile, feat) : true;
+  };
+
+  const tryOpenSheetTab = (tab: CrawlerSheetTab) => {
+    const feat = tabToSanctuaryFeature(tab);
+    if (feat && !isFeatureUnlocked(profileRef.current, feat)) {
+      showLockedWhisper();
+      return;
+    }
+    setOpenSheetTab(tab);
+  };
 
   const dismissFtue = () => {
     setFtueDismissed(true);
@@ -278,8 +342,13 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
     }
   };
 
+  const isColdOpen = profile.tutorialPhase === 'cold_open';
+  const isTutorialActive =
+    profile.tutorialPhase === 'cold_open' || profile.tutorialPhase === 'lilbot_wakeup';
+
   const showFtueBanner =
     !ftueDismissed &&
+    !isTutorialActive &&
     profile.overallLevel <= 1 &&
     profile.totalExtractedRuns === 0 &&
     !openSheetTab &&
@@ -293,7 +362,11 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
 
   useEffect(() => {
     campStickRef.current.bindElements(campStickBaseRef.current, campStickKnobRef.current);
-    campStickRef.current.setConfig(profile.thumbstickSize, profile.thumbstickScale);
+    campStickRef.current.setConfig(
+      profile.thumbstickSize,
+      profile.thumbstickScale,
+      profile.thumbstickMode ?? 'fixed',
+    );
     return () => {
       campStickRef.current.reset(true);
       campStickRef.current.bindElements(null, null);
@@ -301,8 +374,12 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
   }, []);
 
   useEffect(() => {
-    campStickRef.current.setConfig(profile.thumbstickSize, profile.thumbstickScale);
-  }, [profile.thumbstickSize, profile.thumbstickScale]);
+    campStickRef.current.setConfig(
+      profile.thumbstickSize,
+      profile.thumbstickScale,
+      profile.thumbstickMode ?? 'fixed',
+    );
+  }, [profile.thumbstickSize, profile.thumbstickScale, profile.thumbstickMode]);
 
   useEffect(() => {
     if (openSheetTab || activeDialogue || showSettings) {
@@ -328,7 +405,13 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
   const nearbyRef = useRef<CampStation | null>(null);
   const stationBadgesRef = useRef<Partial<Record<CrawlerSheetTab, number>>>({});
 
-  const activeTrack = TRACK_CATALOG[profile.selectedTrackIndex] ?? TRACK_CATALOG[0];
+  const candidateTrack = TRACK_CATALOG[profile.selectedTrackIndex] ?? TRACK_CATALOG[0];
+  const activeTrack = isTrackUnlocked(profile, candidateTrack.trackId).unlocked
+    ? candidateTrack
+    : TRACK_CATALOG[0];
+  const activeEpisode = getEpisodeByTrackId(activeTrack.trackId);
+  const activeTapeCode = activeTrack.tapeCode ?? activeEpisode.tapeCode;
+  const vhsFxMode = profile.vhsFxMode ?? 'full';
   const shards = profile.salvageShards ?? 0;
   const xpToNext = overallXpForLevel(profile.overallLevel);
   const overallXpPct = Math.max(0, Math.min(100, (profile.overallXp / Math.max(1, xpToNext)) * 100));
@@ -380,6 +463,11 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
     let lastTs = performance.now();
     let elapsed = 0;
 
+    const isStationUnlocked = (tab: CrawlerSheetTab): boolean => {
+      const feat = tabToSanctuaryFeature(tab);
+      return feat ? isFeatureUnlocked(profileRef.current, feat) : true;
+    };
+
     const drawSoftLabel = (
       text: string,
       x: number,
@@ -387,29 +475,31 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
       color: string,
       isNear: boolean,
       badgeCount = 0,
+      locked = false,
     ) => {
       ctx.save();
-      ctx.font = `${isNear ? '700' : '600'} ${isNear ? 14 : 12.5}px "Cinzel", Georgia, serif`;
+      const displayText = locked ? `🔒 ${text}` : text;
+      ctx.font = `${isNear && !locked ? '700' : '600'} ${isNear && !locked ? 14 : 12.5}px "Cinzel", Georgia, serif`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
 
       // Soft ambient backdrop aura behind text (no visible box edges!)
-      const tw = ctx.measureText(text).width;
+      const tw = ctx.measureText(displayText).width;
       const halo = ctx.createRadialGradient(x, y, 4, x, y, tw * 0.68 + 18);
-      halo.addColorStop(0, isNear ? 'rgba(18, 11, 32, 0.72)' : 'rgba(9, 7, 16, 0.52)');
+      halo.addColorStop(0, isNear && !locked ? 'rgba(18, 11, 32, 0.72)' : 'rgba(9, 7, 16, 0.52)');
       halo.addColorStop(1, 'rgba(9, 7, 16, 0)');
       ctx.fillStyle = halo;
       ctx.beginPath();
       ctx.ellipse(x, y, tw * 0.68 + 18, 16, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.shadowColor = isNear ? color : 'rgba(4, 3, 9, 0.92)';
-      ctx.shadowBlur = isNear ? 14 : 8;
+      ctx.shadowColor = isNear && !locked ? color : 'rgba(4, 3, 9, 0.92)';
+      ctx.shadowBlur = isNear && !locked ? 14 : 8;
       ctx.shadowOffsetY = 1;
-      ctx.fillStyle = isNear ? '#FAF5FF' : '#DDD6EE';
-      ctx.fillText(text, x, y);
+      ctx.fillStyle = locked ? '#8E86A8' : isNear ? '#FAF5FF' : '#DDD6EE';
+      ctx.fillText(displayText, x, y);
 
-      if (badgeCount > 0) {
+      if (!locked && badgeCount > 0) {
         const badgeLabel = badgeCount > 99 ? '99+' : String(badgeCount);
         const bx = x + tw * 0.5 + 14;
         const by = y - 1;
@@ -587,12 +677,14 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
 
       // Ground light pools for all 5 stations (soft blended radiance — zero dashed outlines!)
       for (const st of CAMP_STATIONS) {
+        const unlocked = isStationUnlocked(st.id);
         const isNear = nearbyRef.current?.id === st.id;
         const rPulse = 1 + Math.sin(elapsed * 2.6 + st.wx * 0.01) * 0.06;
         const radX = (isNear ? 84 : 58) * rPulse;
         const radY = (isNear ? 44 : 30) * rPulse;
 
         ctx.save();
+        if (!unlocked) ctx.globalAlpha = 0.28;
         const pool = ctx.createRadialGradient(st.wx, st.wy + 4, 6, st.wx, st.wy + 4, radX);
         pool.addColorStop(0, `${st.color}${isNear ? '44' : '22'}`);
         pool.addColorStop(0.55, `${st.color}${isNear ? '1A' : '0B'}`);
@@ -655,9 +747,11 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
             }
 
             if (sprite) {
-              const targetH = (station.spriteHeight ?? 120) * (isNear ? 1.04 : 1);
+              const unlocked = isStationUnlocked(station.id);
+              const targetH = (station.spriteHeight ?? 120) * (isNear && unlocked ? 1.04 : 1);
               const aspect = sprite.width / Math.max(1, sprite.height);
               const targetW = targetH * aspect;
+              if (!unlocked) ctx.globalAlpha = 0.48;
               ctx.drawImage(
                 sprite,
                 station.wx - targetW * 0.5,
@@ -668,13 +762,15 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
             }
             ctx.restore();
 
+            const unlocked = isStationUnlocked(station.id);
             drawSoftLabel(
               station.title,
               station.wx,
               station.wy + station.labelOffsetY,
               station.color,
               isNear,
-              stationBadgesRef.current[station.id] ?? 0,
+              unlocked ? (stationBadgesRef.current[station.id] ?? 0) : 0,
+              !unlocked,
             );
           },
         });
@@ -797,13 +893,15 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
 
           ctx.restore();
 
+          const portalUnlockedNow = isStationUnlocked('portal');
           drawSoftLabel(
             portalSt.title,
             cx,
             102,
             portalSt.color,
             isNear,
-            stationBadgesRef.current.portal ?? 0,
+            portalUnlockedNow ? (stationBadgesRef.current.portal ?? 0) : 0,
+            !portalUnlockedNow,
           );
         },
       });
@@ -905,7 +1003,16 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
           }
           ctx.restore();
 
-          drawSoftLabel(forgeSt.title, forgeSt.wx, forgeSt.wy + forgeSt.labelOffsetY, forgeSt.color, isNear);
+          const forgeUnlockedNow = isStationUnlocked('forge');
+          drawSoftLabel(
+            forgeSt.title,
+            forgeSt.wx,
+            forgeSt.wy + forgeSt.labelOffsetY,
+            forgeSt.color,
+            isNear,
+            0,
+            !forgeUnlockedNow,
+          );
         },
       });
 
@@ -1037,7 +1144,7 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
         ctx.shadowColor = st.color;
         ctx.shadowBlur = 10;
         ctx.fillStyle = st.color;
-        ctx.globalAlpha = 0.85;
+        ctx.globalAlpha = isStationUnlocked(st.id) ? 0.85 : 0.24;
         ctx.beginPath();
         ctx.moveTo(9, 0);
         ctx.lineTo(-6, -5.5);
@@ -1112,7 +1219,7 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
       }
       if ((e.code === 'KeyE' || e.code === 'Enter' || e.code === 'Space') && nearbyRef.current) {
         e.preventDefault();
-        setOpenSheetTab(nearbyRef.current.id);
+        tryOpenSheetTab(nearbyRef.current.id);
       }
     };
 
@@ -1163,12 +1270,12 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
           const nx = (wx - st.tapHitbox.cx) / st.tapHitbox.rx;
           const ny = (wy - st.tapHitbox.cy) / st.tapHitbox.ry;
           if (nx * nx + ny * ny <= 1) {
-            setOpenSheetTab(st.id);
+            tryOpenSheetTab(st.id);
             return;
           }
         }
         if (Math.hypot(wx - st.wx, wy - (st.wy - 34)) <= 96) {
-          setOpenSheetTab(st.id);
+          tryOpenSheetTab(st.id);
           return;
         }
       }
@@ -1219,7 +1326,7 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
     const stash = profile.hubStash ?? [];
     if (stash.length === 0 && grid.length < 2) return 0;
 
-    const mergeCount = findMergeOpportunities(grid, stash, true).length;
+    const mergeCount = findAllMergeOpportunities(grid, stash, true).length;
     const { cols, rows } = getBackpackGridSize(profile.skillTreeRanks?.['backpack_size'] ?? 0);
 
     const bestEquippedById = new Map<string, { rarityIdx: number; tier: number; iLv: number }>();
@@ -1274,18 +1381,26 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
     return affordable > 0 ? sp : 0;
   }, [profile.skillPoints, profile.skillTreeRanks, profile.overallLevel]);
 
-  // Sync canvas station badges (Forge intentionally omitted — no noisy Forge badge)
+  const satchelUnlocked = isFeatureUnlocked(profile, 'satchel');
+  const constellationUnlocked = isFeatureUnlocked(profile, 'constellation');
+  const forgeUnlocked = isFeatureUnlocked(profile, 'forge');
+  const lexiconUnlocked = isFeatureUnlocked(profile, 'lexicon');
+  const bountiesUnlocked = isFeatureUnlocked(profile, 'bounties');
+  const portalUnlocked = isFeatureUnlocked(profile, 'portal');
+
+  // Sync canvas station badges (Forge intentionally omitted — no noisy Forge badge; hide badges on locked features)
   stationBadgesRef.current = {
-    pack: satchelBadgeCount,
-    tree: starsBadgeCount,
-    lexicon: unclaimedBestiary,
-    portal: unclaimedMastery,
+    pack: satchelUnlocked ? satchelBadgeCount : 0,
+    tree: constellationUnlocked ? starsBadgeCount : 0,
+    lexicon: lexiconUnlocked ? unclaimedBestiary : 0,
+    portal: portalUnlocked ? unclaimedMastery : 0,
   };
 
   const dockButtons: Array<{
     id: CrawlerSheetTab;
     label: string;
     emblem: GothicEmblemKind;
+    unlocked: boolean;
     badge?: number;
     badgeBg?: string;
     badgeGlow?: string;
@@ -1294,7 +1409,8 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
       id: 'pack',
       label: 'Satchel',
       emblem: 'satchel',
-      badge: satchelBadgeCount > 0 ? satchelBadgeCount : undefined,
+      unlocked: satchelUnlocked,
+      badge: satchelUnlocked && satchelBadgeCount > 0 ? satchelBadgeCount : undefined,
       badgeBg: '#38BDF8',
       badgeGlow: 'rgba(56,189,248,0.72)',
     },
@@ -1302,16 +1418,18 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
       id: 'tree',
       label: 'Stars',
       emblem: 'astrolabe',
-      badge: starsBadgeCount > 0 ? starsBadgeCount : undefined,
+      unlocked: constellationUnlocked,
+      badge: constellationUnlocked && starsBadgeCount > 0 ? starsBadgeCount : undefined,
       badgeBg: '#C084FC',
       badgeGlow: 'rgba(192,132,252,0.72)',
     },
-    { id: 'forge', label: 'Forge', emblem: 'forge' },
+    { id: 'forge', label: 'Forge', emblem: 'forge', unlocked: forgeUnlocked },
     {
       id: 'lexicon',
       label: 'Bestiary',
       emblem: 'grimoire',
-      badge: unclaimedBestiary > 0 ? unclaimedBestiary : undefined,
+      unlocked: lexiconUnlocked,
+      badge: lexiconUnlocked && unclaimedBestiary > 0 ? unclaimedBestiary : undefined,
       badgeBg: '#E879F9',
       badgeGlow: 'rgba(232,121,249,0.72)',
     },
@@ -1319,7 +1437,8 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
       id: 'portal',
       label: 'Portal',
       emblem: 'portal',
-      badge: unclaimedMastery > 0 ? unclaimedMastery : undefined,
+      unlocked: portalUnlocked,
+      badge: portalUnlocked && unclaimedMastery > 0 ? unclaimedMastery : undefined,
       badgeBg: '#F59E0B',
       badgeGlow: 'rgba(245,158,11,0.72)',
     },
@@ -1338,16 +1457,16 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
         className="absolute inset-0 h-full w-full touch-none"
       />
 
-      {/* COMPACT PORTRAIT TOP SANCTUARY CREST BAR */}
-      <div className="pointer-events-none fixed left-0 right-0 top-0 z-20 flex items-start justify-between gap-2 p-2.5 pt-safe">
+      {/* GRAPHIC-NOVEL TOP SANCTUARY CREST BAR (ANDROID PORTRAIT) */}
+      <div className="pointer-events-none fixed left-0 right-0 top-0 z-20 flex w-full items-start justify-between gap-2 p-2.5 pt-safe">
         <button
           type="button"
           onClick={() => setOpenSheetTab('character')}
-          className="stone-panel pointer-events-auto flex min-w-0 items-center gap-2.5 px-2.5 py-1.5 text-left transition-transform hover:brightness-110 cursor-pointer"
+          className="ink-panel pointer-events-auto flex min-w-0 items-center gap-2 px-2.5 py-1.5 text-left transition-transform hover:-translate-y-0.5 cursor-pointer"
         >
           <div
-            className="hud-octagon flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden bg-[#0B0A12]"
-            style={{ boxShadow: '0 0 16px rgba(168, 85, 247, 0.34), inset 0 0 8px rgba(7,6,12,0.85)' }}
+            className="hud-octagon flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden border-[2px] border-[#09090D] bg-[#0B0A12]"
+            style={{ boxShadow: '0 0 14px rgba(168, 85, 247, 0.32)' }}
           >
             {heroHudPortraitUrl ? (
               <img
@@ -1361,36 +1480,47 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
             )}
           </div>
           <div className="min-w-0">
-            <h1 className="font-glitch truncate text-sm leading-none text-[#F3E8FF]">
+            <h1 className="font-glitch truncate text-sm leading-none text-[#FAF4EA]">
               GLITCHBORN
             </h1>
-            <div className="mt-1 flex items-center gap-1.5 font-mono-num text-[10px] text-[#B8AED6]">
+            <div className="mt-1 flex items-center gap-1.5 font-mono-num text-[10px] text-[#C8BADF]">
               <span className="font-bold text-[#4ADE80]">LV {profile.overallLevel}</span>
-              <span>·</span>
+              <span className="text-white/25">·</span>
               <span>
                 <strong className="text-[#C084FC]">{profile.skillPoints}</strong> SP
               </span>
-              <span>·</span>
+              <span className="text-white/25">·</span>
               <span>
                 <strong className="text-[#F59E0B]">{shards}</strong> Sh
               </span>
             </div>
             <div className="mt-1 flex items-center gap-1.5">
-              <div className="h-1 w-24 overflow-hidden rounded-full bg-[#090712]">
+              <div className="h-1.5 w-20 overflow-hidden border border-[#09090D] bg-[#07050C]">
                 <div
-                  className="h-full rounded-full bg-gradient-to-r from-[#4ADE80] via-[#A855F7] to-[#38BDF8]"
+                  className="h-full bg-gradient-to-r from-[#4ADE80] via-[#A855F7] to-[#38BDF8]"
                   style={{ width: `${overallXpPct}%` }}
                 />
               </div>
-              <span className="font-mono-num text-[9px] text-[#9B95B0]">
+              <span className="font-mono-num text-[9px] text-[#A99AC2]">
                 {profile.overallXp}/{xpToNext}
               </span>
             </div>
           </div>
         </button>
 
-        {/* Right: Sculpted Runic Medallions for Crew Dialogue, Bounties & Camp Options */}
-        <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+        {/* Right: Title Menu, Camp Crew, Bounties & Sanctuary Options */}
+        <div className="pointer-events-auto flex shrink-0 items-center gap-1">
+          {onReturnTitle && (
+            <button
+              type="button"
+              onClick={onReturnTitle}
+              aria-label="Return to Title Screen"
+              title="Title Screen"
+              className="ink-btn-secondary flex h-10 w-10 items-center justify-center text-[#EFE6F9] cursor-pointer"
+            >
+              <Home className="h-4 w-4 text-[#E5B869]" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => openNpcDialogue('lager_bot')}
@@ -1401,14 +1531,25 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => setOpenSheetTab('bounties')}
+            onClick={() => tryOpenSheetTab('bounties')}
             aria-label="Sanctuary Bounties"
-            className="gothic-medallion-btn relative flex h-11 w-11 items-center justify-center text-[#ECE9F5] cursor-pointer"
+            className={`gothic-medallion-btn relative flex h-11 w-11 items-center justify-center text-[#ECE9F5] cursor-pointer ${
+              bountiesUnlocked ? '' : 'opacity-55 saturate-50'
+            }`}
           >
             <GothicEmblem kind="bounty" size={22} />
-            {unclaimedBounties > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#4ADE80] px-1 font-mono-num text-[9px] font-extrabold text-[#050408] shadow-[0_0_8px_rgba(74,222,128,0.65)]">
-                {unclaimedBounties}
+            {bountiesUnlocked ? (
+              unclaimedBounties > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full border border-[#09090D] bg-[#4ADE80] px-1 font-mono-num text-[9px] font-extrabold text-[#050408]">
+                  {unclaimedBounties}
+                </span>
+              )
+            ) : (
+              <span
+                aria-hidden="true"
+                className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#130E22]/95 text-[#A99BC4] ring-1 ring-white/20"
+              >
+                <Lock className="h-2.5 w-2.5" />
               </span>
             )}
           </button>
@@ -1497,15 +1638,36 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
 
       {/* PROXIMITY INTERACT BANNER & PORTRAIT THUMB-ERGONOMIC BOTTOM DOCK */}
       <div className="pointer-events-none fixed bottom-0 left-0 right-0 z-20 flex flex-col items-center gap-2 p-2.5 pb-safe">
+        {lockedWhisper && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="pointer-events-none flex items-center gap-1.5 rounded-full border border-[#C084FC]/35 bg-[#120D22]/92 px-3.5 py-1.5 text-[11px] font-semibold text-[#E9D5FF] shadow-[0_6px_22px_rgba(0,0,0,0.72)]"
+          >
+            <Lock className="h-3 w-3 shrink-0 text-[#FBBF24]" />
+            <span>{lockedWhisper}</span>
+          </div>
+        )}
+
         {nearbyStation && !openSheetTab && !activeDialogue && !showSettings && (
           <div className="pointer-events-auto flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setOpenSheetTab(nearbyStation.id)}
-              className="stone-button-primary flex h-11 items-center gap-2 px-5 font-display text-xs font-extrabold tracking-wide text-white cursor-pointer"
-            >
-              <span>{nearbyStation.actionLabel}</span>
-            </button>
+            {(() => {
+              const nearbyUnlocked = isTabUnlocked(nearbyStation.id);
+              return (
+                <button
+                  type="button"
+                  onClick={() => tryOpenSheetTab(nearbyStation.id)}
+                  className={`flex h-11 items-center gap-2 px-5 font-display text-xs font-extrabold tracking-wide cursor-pointer ${
+                    nearbyUnlocked
+                      ? 'stone-button-primary text-white'
+                      : 'stone-button opacity-70 text-[#B8AED6]'
+                  }`}
+                >
+                  {!nearbyUnlocked && <Lock className="h-3.5 w-3.5 text-[#A99BC4]" />}
+                  <span>{nearbyStation.actionLabel}</span>
+                </button>
+              );
+            })()}
             {nearbyStation.npcTalkId && (
               <button
                 type="button"
@@ -1519,32 +1681,45 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
           </div>
         )}
 
-        <div className="stone-panel pointer-events-auto flex w-full flex-col gap-1.5 p-1.5">
+        <div className="ink-panel pointer-events-auto flex w-full max-w-lg flex-col gap-1.5 p-2">
           <div className="grid grid-cols-5 gap-1.5">
             {dockButtons.map((btn) => {
-              const isNear = nearbyStation?.id === btn.id;
+              const isNear = nearbyStation?.id === btn.id && btn.unlocked;
               return (
                 <button
                   key={btn.id}
                   type="button"
-                  onClick={() => setOpenSheetTab(btn.id)}
+                  onClick={() => tryOpenSheetTab(btn.id)}
+                  aria-label={btn.unlocked ? btn.label : `${btn.label} (Locked)`}
                   className={`gothic-dock-crest relative flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 py-1 text-[10px] font-bold cursor-pointer ${
-                    isNear ? 'gothic-dock-crest-active text-white' : 'text-[#DDD6EE]'
+                    !btn.unlocked
+                      ? 'opacity-48 saturate-50 text-[#9B91B6]'
+                      : isNear
+                        ? 'gothic-dock-crest-active text-white'
+                        : 'text-[#DDD6EE]'
                   }`}
                 >
                   <GothicEmblem kind={btn.emblem} size={28} active={isNear} />
                   <span className="font-display truncate leading-none tracking-wide">
                     {btn.label}
                   </span>
-                  {btn.badge && btn.badge > 0 && (
+                  {btn.unlocked && btn.badge && btn.badge > 0 && (
                     <span
-                      className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 font-mono-num text-[9px] font-extrabold text-[#050408]"
+                      className="absolute right-1 top-1 flex h-4 min-w-4 items-center justify-center rounded-full border border-[#09090D] px-1 font-mono-num text-[9px] font-extrabold text-[#050408]"
                       style={{
                         backgroundColor: btn.badgeBg ?? '#F59E0B',
                         boxShadow: `0 0 10px ${btn.badgeGlow ?? 'rgba(245,158,11,0.68)'}`,
                       }}
                     >
                       {btn.badge > 99 ? '99+' : btn.badge}
+                    </span>
+                  )}
+                  {!btn.unlocked && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#130E22]/95 text-[#A99BC4] ring-1 ring-white/20"
+                    >
+                      <Lock className="h-2.5 w-2.5" />
                     </span>
                   )}
                 </button>
@@ -1555,14 +1730,30 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
           <button
             type="button"
             onClick={onLaunchRun}
-            className="stone-button-acid flex min-h-[46px] w-full items-center justify-center gap-2 px-4 font-display text-xs font-extrabold tracking-wider text-white cursor-pointer"
+            className="ink-btn-primary relative flex min-h-[46px] w-full items-center justify-center gap-2 px-4 font-display text-xs font-extrabold tracking-wider text-white cursor-pointer"
           >
             <GothicEmblem kind="portal" size={22} active />
-            <span className="truncate">
-              Drop Into Crypt · {activeTrack.displayName}
-              {effectiveRiskTier > 0 ? ` · Risk ${effectiveRiskTier}` : ''}
-              {activeContractCount > 0 ? ` · ${activeContractCount} Seal${activeContractCount > 1 ? 's' : ''}` : ''}
-            </span>
+            {isColdOpen ? (
+              <span className="truncate tracking-wider text-[#FAF4EA]">
+                TAPE 01 · FEED KING — TRAINING RUN
+              </span>
+            ) : (
+              <span className="flex min-w-0 items-center gap-2 truncate">
+                <span
+                  className="shrink-0 border border-[#09090D] bg-[#07050D]/90 px-1.5 py-0.5 font-mono-num text-[10px] font-extrabold tracking-wider"
+                  style={{ color: activeEpisode.vhsProfile.cassetteAccent }}
+                >
+                  {activeTapeCode}
+                </span>
+                <span className="truncate">
+                  {activeTrack.displayName.toUpperCase()}
+                  {effectiveRiskTier > 0 ? ` · Risk ${effectiveRiskTier}` : ''}
+                  {activeContractCount > 0
+                    ? ` · ${activeContractCount} Seal${activeContractCount > 1 ? 's' : ''}`
+                    : ''}
+                </span>
+              </span>
+            )}
           </button>
         </div>
       </div>
@@ -1593,7 +1784,7 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#040307]/88 p-3">
           <GothicFiligreeFrame
             title="Sanctuary Options"
-            subtitle="Audio mix, thumbstick feel & playthrough controls"
+            subtitle="Audio mix, VHS broadcast FX, thumbstick feel & reset"
             shapeVariant="crest"
             onClose={() => setShowSettings(false)}
             closeLabel="Done"
@@ -1601,9 +1792,24 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
           >
             <SettingsPanel
               profile={profile}
-              onChangeSettings={(patch) => onUpdateProfile({ ...profile, ...patch })}
+              onChangeSettings={(patch) =>
+                onUpdateProfile({
+                  ...profile,
+                  ...patch,
+                  thumbstickMode: patch.thumbstickMode ?? profile.thumbstickMode ?? 'fixed',
+                  vhsFxMode: patch.vhsFxMode ?? profile.vhsFxMode ?? 'full',
+                })
+              }
               onResetProfile={onResetProfile}
               onAfterReset={() => setShowSettings(false)}
+              onReplayTutorial={
+                onReplayTutorial
+                  ? () => {
+                      setShowSettings(false);
+                      onReplayTutorial();
+                    }
+                  : undefined
+              }
             />
           </GothicFiligreeFrame>
         </div>
@@ -1669,7 +1875,7 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
                   onClick={() => {
                     if (ch.actionTab) {
                       setActiveDialogue(null);
-                      setOpenSheetTab(ch.actionTab);
+                      tryOpenSheetTab(ch.actionTab);
                     } else {
                       setDialogueReply(ch.reply);
                     }

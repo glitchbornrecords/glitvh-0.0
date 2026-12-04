@@ -18,6 +18,7 @@ import {
   nextItemUid,
 } from '../data/items';
 import { ALL_MAGIC_SKILL_IDS } from '../data/skills';
+import { RELEASE_FLAGS, isPaywalledFeatureUnlocked } from '../config/releaseFlags';
 
 export function getRotatedCells(cells: GridCell[], rotation: number): GridCell[] {
   const rot = ((rotation % 4) + 4) % 4;
@@ -780,11 +781,10 @@ export function findAllMergeOpportunities(
   return opps;
 }
 
-export const FEATURE_AUTO_SYNERGY_PAYWALL = false;
+export const FEATURE_AUTO_SYNERGY_PAYWALL: boolean = RELEASE_FLAGS.PAYWALL_ENFORCEMENT_ENABLED;
 
 export function isAutoSynergyUnlocked(hasSupporterPass?: boolean): boolean {
-  if (!FEATURE_AUTO_SYNERGY_PAYWALL) return true;
-  return Boolean(hasSupporterPass);
+  return isPaywalledFeatureUnlocked(Boolean(hasSupporterPass));
 }
 
 interface UniqueRotationSpec {

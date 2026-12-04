@@ -1,18 +1,29 @@
 import { getResolvedThumbstickMetrics, ThumbstickSize } from '../data/types';
 
+export type ThumbstickAnchorMode = 'fixed' | 'dynamic';
+
 export interface TouchStickMetrics {
   outerSize: number;
   knobSize: number;
   maxRadius: number;
 }
 
+function wrapPi(angle: number): number {
+  let a = angle;
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
 /**
- * ZERO-RENDER DYNAMIC-FOLLOW ANDROID THUMBSTICK CONTROLLER
+ * ZERO-RENDER ANDROID THUMBSTICK CONTROLLER
  * - Drives outer halo & inner orb strictly via GPU compositor `transform: translate3d(...)`
  *   so 60-120Hz Android touch events trigger ZERO React re-renders.
- * - Soft 8% inner deadzone + smooth response curve (`norm^1.35`) eliminates twitchiness.
- * - Dynamic-follow anchor glides behind your thumb once pulled past `maxRadius` so
- *   sudden 180-degree dodges reverse immediately without dragging across the screen.
+ * - Stationary Tap-Anchor (`'fixed'`, default) locks the stick origin at the tap point without
+ *   drifting; optional `'dynamic'` follow mode glides behind your thumb past `maxRadius`.
+ * - Steady-Pace Full-Speed Plateau: 10% deadzone, smooth ramp 10% -> 35%, locked 1.0 full run
+ *   speed from 35% outward.
+ * - Polar smoothing (`smoothMag` + `smoothAngle`) prevents speed dips on 90°/180° reversals.
  */
 export class TouchStickController {
   private pointerId: number | null = null;
@@ -20,8 +31,10 @@ export class TouchStickController {
   private originY = 0;
   private knobX = 0;
   private knobY = 0;
-  private targetVecX = 0;
-  private targetVecY = 0;
+  private targetMag = 0;
+  private targetAngle = 0;
+  private smoothMag = 0;
+  private smoothAngle = 0;
   private smoothVecX = 0;
   private smoothVecY = 0;
   private downX = 0;
@@ -29,6 +42,7 @@ export class TouchStickController {
   private downTs = 0;
   private active = false;
 
+  private anchorMode: ThumbstickAnchorMode = 'fixed';
   private metrics: TouchStickMetrics = getResolvedThumbstickMetrics('large', 1.0);
   private baseEl: HTMLDivElement | null = null;
   private knobEl: HTMLDivElement | null = null;
@@ -40,8 +54,19 @@ export class TouchStickController {
     this.syncDom();
   }
 
-  public setConfig(size?: ThumbstickSize, scale?: number): void {
+  public setAnchorMode(mode: ThumbstickAnchorMode): void {
+    this.anchorMode = mode;
+  }
+
+  public getAnchorMode(): ThumbstickAnchorMode {
+    return this.anchorMode;
+  }
+
+  public setConfig(size?: ThumbstickSize, scale?: number, mode?: ThumbstickAnchorMode): void {
     this.metrics = getResolvedThumbstickMetrics(size ?? 'large', scale ?? 1.0);
+    if (mode !== undefined) {
+      this.anchorMode = mode;
+    }
     this.syncSizeDom();
     this.syncDom();
   }
@@ -54,6 +79,10 @@ export class TouchStickController {
     return this.active;
   }
 
+  public isFullSpeed(): boolean {
+    return this.active && this.targetMag >= 0.99;
+  }
+
   public handlePointerDown(
     e: React.PointerEvent<HTMLCanvasElement>,
     bounds: DOMRect,
@@ -62,16 +91,22 @@ export class TouchStickController {
     const lx = e.clientX - bounds.left;
     const ly = e.clientY - bounds.top;
 
+    // Clamp tap anchor inside viewport padding so the visual ring stays cleanly on screen
+    const halfOuter = this.metrics.outerSize * 0.5 + 4;
+    const padX = Math.min(bounds.width * 0.48, Math.max(24, halfOuter));
+    const padY = Math.min(bounds.height * 0.48, Math.max(24, halfOuter));
+    const anchoredX = Math.max(padX, Math.min(bounds.width - padX, lx));
+    const anchoredY = Math.max(padY, Math.min(bounds.height - padY, ly));
+
     this.pointerId = e.pointerId;
-    this.originX = lx;
-    this.originY = ly;
+    this.originX = anchoredX;
+    this.originY = anchoredY;
     this.downX = lx;
     this.downY = ly;
     this.downTs = performance.now();
     this.knobX = 0;
     this.knobY = 0;
-    this.targetVecX = 0;
-    this.targetVecY = 0;
+    this.targetMag = 0;
     this.active = true;
 
     try {
@@ -95,8 +130,8 @@ export class TouchStickController {
     let dy = ly - this.originY;
     let dist = Math.hypot(dx, dy);
 
-    // Dynamic-follow anchor: gently pull stick center behind your thumb once past maxRadius
-    if (dist > maxR) {
+    // Dynamic-follow anchor: only pull stick center when explicitly in 'dynamic' mode
+    if (this.anchorMode === 'dynamic' && dist > maxR) {
       const overshoot = dist - maxR;
       const nx = dx / dist;
       const ny = dy / dist;
@@ -118,16 +153,21 @@ export class TouchStickController {
     this.knobX = ux * clamped;
     this.knobY = uy * clamped;
 
-    const deadzone = maxR * 0.08;
+    // Steady-Pace Full-Speed Plateau: 10% deadzone, smooth ramp 10%..35%, locked 1.0 from 35% outward
+    const deadzone = maxR * 0.1;
+    const plateauStart = maxR * 0.35;
     if (dist <= deadzone) {
-      this.targetVecX = 0;
-      this.targetVecY = 0;
+      this.targetMag = 0;
     } else {
-      const rawNorm = Math.min(1, (dist - deadzone) / Math.max(1, maxR - deadzone));
-      // Smooth progressive curve: precise micro-dodges near center, full 100% speed at rim
-      const curved = Math.pow(rawNorm, 1.32);
-      this.targetVecX = ux * curved;
-      this.targetVecY = uy * curved;
+      let mag: number;
+      if (dist >= plateauStart) {
+        mag = 1.0;
+      } else {
+        const t = (dist - deadzone) / Math.max(1, plateauStart - deadzone);
+        mag = t * t * (3 - 2 * t);
+      }
+      this.targetMag = mag;
+      this.targetAngle = Math.atan2(uy, ux);
     }
 
     this.syncDom();
@@ -178,9 +218,9 @@ export class TouchStickController {
     this.active = false;
     this.knobX = 0;
     this.knobY = 0;
-    this.targetVecX = 0;
-    this.targetVecY = 0;
+    this.targetMag = 0;
     if (immediate) {
+      this.smoothMag = 0;
       this.smoothVecX = 0;
       this.smoothVecY = 0;
     }
@@ -188,17 +228,37 @@ export class TouchStickController {
   }
 
   /**
-   * Call once per animation frame (`dt` in seconds) for velvety smoothed movement input.
+   * Call once per animation frame (`dt` in seconds) for steady-pace movement input.
+   * Smooths speed magnitude and direction angle separately so 90°/180° turns pivot
+   * cleanly at full pace without braking through (0, 0).
    */
   public sampleSmoothed(dt: number): { x: number; y: number } {
-    const rate = this.active ? 22 : 26;
-    const alpha = 1 - Math.exp(-rate * Math.min(0.05, Math.max(0.001, dt)));
-    this.smoothVecX += (this.targetVecX - this.smoothVecX) * alpha;
-    this.smoothVecY += (this.targetVecY - this.smoothVecY) * alpha;
-    if (!this.active && Math.hypot(this.smoothVecX, this.smoothVecY) < 0.015) {
+    const safeDt = Math.min(0.05, Math.max(0.001, dt));
+    const magRate = this.active ? 28 : 26;
+    const magAlpha = 1 - Math.exp(-magRate * safeDt);
+    const goalMag = this.active ? this.targetMag : 0;
+
+    if (this.active && this.targetMag > 0.05) {
+      if (this.smoothMag < 0.15) {
+        this.smoothAngle = this.targetAngle;
+      } else {
+        const angleAlpha = 1 - Math.exp(-34 * safeDt);
+        const delta = wrapPi(this.targetAngle - this.smoothAngle);
+        this.smoothAngle = wrapPi(this.smoothAngle + delta * angleAlpha);
+      }
+    }
+
+    this.smoothMag += (goalMag - this.smoothMag) * magAlpha;
+
+    if (!this.active && this.smoothMag < 0.015) {
+      this.smoothMag = 0;
       this.smoothVecX = 0;
       this.smoothVecY = 0;
+      return { x: 0, y: 0 };
     }
+
+    this.smoothVecX = Math.cos(this.smoothAngle) * this.smoothMag;
+    this.smoothVecY = Math.sin(this.smoothAngle) * this.smoothMag;
     return { x: this.smoothVecX, y: this.smoothVecY };
   }
 
@@ -221,6 +281,7 @@ export class TouchStickController {
 
     if (!this.active) {
       base.style.opacity = '0';
+      base.dataset.fullSpeed = '0';
       return;
     }
 
@@ -231,6 +292,7 @@ export class TouchStickController {
     const ky = outerSize * 0.5 + this.knobY - knobSize * 0.5;
 
     base.style.opacity = '1';
+    base.dataset.fullSpeed = this.isFullSpeed() ? '1' : '0';
     base.style.transform = `translate3d(${bx.toFixed(1)}px, ${by.toFixed(1)}px, 0)`;
     knob.style.transform = `translate3d(${kx.toFixed(1)}px, ${ky.toFixed(1)}px, 0)`;
   }

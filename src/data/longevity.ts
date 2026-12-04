@@ -1,3 +1,4 @@
+import { RELEASE_FLAGS } from '../config/releaseFlags';
 import {
   BackpackItemDef,
   BackpackItemInstance,
@@ -8,6 +9,7 @@ import {
   RolledAffix,
   TrackMasteryRecord,
 } from './types';
+import { TRACK_CATALOG } from './tracks';
 import {
   getAffixHybridMultiplier,
   getItemLevel,
@@ -146,7 +148,7 @@ export function getUnlockedRiskTier(profile: PlayerProfile, trackId?: string): n
     if (byTrack && typeof byTrack[trackId] === 'number' && Number.isFinite(byTrack[trackId])) {
       return Math.max(0, Math.min(3, byTrack[trackId]));
     }
-    if (!byTrack) {
+    if (!byTrack && trackId === 'track_01_feed_king') {
       return Math.max(0, Math.min(3, profile.unlockedRiskTier ?? 0));
     }
     return 0;
@@ -160,6 +162,119 @@ export function getUnlockedRiskTier(profile: PlayerProfile, trackId?: string): n
     }
   }
   return Math.max(0, Math.min(3, profile.unlockedRiskTier ?? 0));
+}
+
+export interface TrackUnlockStatus {
+  unlocked: boolean;
+  requirementText: string;
+  missingSteps: string[];
+}
+
+export function hasClearedTrackMainBoss(profile: PlayerProfile, trackId: string): boolean {
+  return (
+    Boolean(profile.firstBossClearedByTrack?.[trackId]) ||
+    getUnlockedRiskTier(profile, trackId) >= 1 ||
+    (profile.trackMastery?.[trackId]?.clears ?? 0) >= 1
+  );
+}
+
+export function isTrackUnlocked(profile: PlayerProfile, trackId: string): TrackUnlockStatus {
+  if (RELEASE_FLAGS.UNLOCK_ALL_TAPES_FOR_PLAYTEST) {
+    return { unlocked: true, requirementText: 'Playtest Unlocked', missingSteps: [] };
+  }
+  if (trackId === 'track_01_feed_king' || trackId === 'track_02_fateful') {
+    return { unlocked: true, requirementText: 'Unlocked', missingSteps: [] };
+  }
+  if (trackId === 'track_03_cursery_rhymez') {
+    const missingSteps: string[] = [];
+    if (getUnlockedRiskTier(profile, 'track_01_feed_king') < 2) {
+      missingSteps.push('Beat Difficulty 1 & 2 on Feed King');
+    }
+    if (getUnlockedRiskTier(profile, 'track_02_fateful') < 2) {
+      missingSteps.push('Beat Difficulty 1 & 2 on Fateful');
+    }
+    return {
+      unlocked: missingSteps.length === 0,
+      requirementText: 'Beat Difficulty 1 & 2 on Feed King & Fateful to unlock',
+      missingSteps,
+    };
+  }
+  if (trackId === 'track_04_steel_and_flesh') {
+    const unlocked = getUnlockedRiskTier(profile, 'track_03_cursery_rhymez') >= 2;
+    return {
+      unlocked,
+      requirementText: 'Beat Difficulty 1 & 2 on Cursery Rhymez to unlock',
+      missingSteps: unlocked ? [] : ['Beat Difficulty 1 & 2 on Cursery Rhymez'],
+    };
+  }
+  const idx = TRACK_CATALOG.findIndex((t) => t.trackId === trackId);
+  const prev = idx > 0 ? TRACK_CATALOG[idx - 1] : TRACK_CATALOG[TRACK_CATALOG.length - 1];
+  if (prev && prev.trackId !== trackId) {
+    const unlocked = getUnlockedRiskTier(profile, prev.trackId) >= 2;
+    return {
+      unlocked,
+      requirementText: `Beat Difficulty 1 & 2 on ${prev.displayName} to unlock`,
+      missingSteps: unlocked ? [] : [`Beat Difficulty 1 & 2 on ${prev.displayName}`],
+    };
+  }
+  return { unlocked: true, requirementText: 'Unlocked', missingSteps: [] };
+}
+
+export interface TapeScalingProfile {
+  trackIndex: number;
+  riskTier: number;
+  hpMult: number;
+  dmgMult: number;
+  speedMult: number;
+  xpMult: number;
+  dropLuckBonus: number;
+  minRarity: RarityTier;
+  recommendedLevel: number;
+  recommendedArmorLabel: string;
+}
+
+export function getTapeScalingProfile(trackIndex: number, riskTier: number): TapeScalingProfile {
+  const t = Math.max(0, Math.floor(trackIndex));
+  const r = Math.max(0, Math.min(3, Math.floor(riskTier)));
+  const tierScore = t * 2 + r;
+  const hpMult = Number((1 + t * 0.42 + r * 0.34 + t * r * 0.14).toFixed(2));
+  const dmgMult = Number((1 + t * 0.24 + r * 0.24 + t * r * 0.08).toFixed(2));
+  const speedMult = Number((1 + t * 0.04 + r * 0.06).toFixed(2));
+  const xpMult = Number((1 + t * 0.35 + r * 0.3).toFixed(2));
+  const dropLuckBonus = t * 18 + r * 16;
+  const minRarity: RarityTier =
+    tierScore >= 7
+      ? 'Legendary'
+      : tierScore >= 5
+        ? 'Epic'
+        : tierScore >= 3
+          ? 'Rare'
+          : tierScore >= 1
+            ? 'Uncommon'
+            : 'Common';
+  const recommendedLevel = Math.max(1, Math.round(1 + tierScore * 3.2));
+  const recommendedArmorLabel =
+    tierScore >= 7
+      ? 'Legendary / Mythic Gear'
+      : tierScore >= 5
+        ? 'Epic+ Armor & Relics'
+        : tierScore >= 3
+          ? 'Rare+ Armor & Stars'
+          : tierScore >= 1
+            ? 'Uncommon+ Gear'
+            : 'Starter / Common Gear';
+  return {
+    trackIndex: t,
+    riskTier: r,
+    hpMult,
+    dmgMult,
+    speedMult,
+    xpMult,
+    dropLuckBonus,
+    minRarity,
+    recommendedLevel,
+    recommendedArmorLabel,
+  };
 }
 
 export function getRequiredStackIds(tier: number): RiskContractId[] {

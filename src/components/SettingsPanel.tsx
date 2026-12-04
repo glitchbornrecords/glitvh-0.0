@@ -1,12 +1,26 @@
 import React, { useState } from 'react';
-import { RotateCcw, SlidersHorizontal, Volume2 } from 'lucide-react';
+import {
+  Bot,
+  Check,
+  Copy,
+  Download,
+  RotateCcw,
+  SlidersHorizontal,
+  Terminal,
+  Tv,
+  Upload,
+  Volume2,
+} from 'lucide-react';
+import { RELEASE_FLAGS } from '../config/releaseFlags';
 import {
   PlayerProfile,
   ThumbstickSize,
   getResolvedThumbstickMetrics,
 } from '../data/types';
+import { Services } from '../services/ServiceProviders';
 
-export type ThumbstickMode = 'dynamic' | 'fixed';
+export type ThumbstickMode = 'fixed' | 'dynamic';
+export type VhsFxMode = 'full' | 'reduced' | 'off';
 
 const THUMBSTICK_MODE_KEY = 'crypt_extractor_thumbstick_mode_v1';
 
@@ -17,16 +31,22 @@ const THUMBSTICK_SIZE_OPTIONS: Array<{ id: ThumbstickSize; label: string }> = [
 ];
 
 const THUMBSTICK_MODE_OPTIONS: Array<{ id: ThumbstickMode; label: string; hint: string }> = [
+  { id: 'fixed', label: 'Tap-Anchor (Stationary)', hint: 'Locks at tap point' },
   { id: 'dynamic', label: 'Dynamic Follow', hint: 'Glides with thumb' },
-  { id: 'fixed', label: 'Fixed Anchor', hint: 'Locks at touch point' },
+];
+
+const VHS_FX_OPTIONS: Array<{ id: VhsFxMode; label: string; hint: string }> = [
+  { id: 'full', label: 'Full', hint: 'Scanlines, RGB split & bursts' },
+  { id: 'reduced', label: 'Reduced', hint: 'Subtle scanlines only' },
+  { id: 'off', label: 'Off', hint: 'Clean display, no VHS FX' },
 ];
 
 function readStoredThumbstickMode(): ThumbstickMode {
   try {
     const raw = window.localStorage.getItem(THUMBSTICK_MODE_KEY);
-    return raw === 'fixed' ? 'fixed' : 'dynamic';
+    return raw === 'dynamic' ? 'dynamic' : 'fixed';
   } catch {
-    return 'dynamic';
+    return 'fixed';
   }
 }
 
@@ -37,6 +57,8 @@ export interface SettingsPanelProps {
   onResetProfile?: () => void;
   /** Called right after a confirmed save reset (e.g. to close the modal) */
   onAfterReset?: () => void;
+  /** Optional 1-tap handler to replay Lilbot's Sanctuary wake-up dialogue */
+  onReplayTutorial?: () => void;
   /** Optional footer slot (e.g. "Back to Pause Menu" button in PauseModal) */
   footer?: React.ReactNode;
 }
@@ -45,7 +67,7 @@ export interface SettingsPanelProps {
  * UNIFIED OPTIONS & SETTINGS PANEL
  * Shared between Sanctuary Options (`Camp25DView`) and In-Run Pause (`PauseModal`):
  * - Master, Music, and SFX volume sliders
- * - Combat feedback toggles (Floating Damage Numbers, Camera Shake)
+ * - Display / Broadcast FX (VHS Broadcast FX 3-way selector, Floating Damage Numbers, Camera Shake)
  * - Unified Thumbstick Size (Standard / Large / Extra Large), Mode, Fine Scale & Live Preview
  * - Optional 2-tap Level-1 Progress Reset
  */
@@ -54,31 +76,126 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onChangeSettings,
   onResetProfile,
   onAfterReset,
+  onReplayTutorial,
   footer,
 }) => {
   const [confirmReset, setConfirmReset] = useState(false);
-  const [thumbstickMode, setThumbstickMode] = useState<ThumbstickMode>(() =>
-    readStoredThumbstickMode(),
+  const [localThumbstickMode, setLocalThumbstickMode] = useState<ThumbstickMode>(
+    () => profile.thumbstickMode ?? readStoredThumbstickMode(),
   );
+  const [diagCopied, setDiagCopied] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(
+    null,
+  );
+  const [showImportBox, setShowImportBox] = useState(false);
+  const [importJsonText, setImportJsonText] = useState('');
+
+  const handleCopyDiagnosticLog = async () => {
+    const report = Services.telemetry.getDiagnosticReport();
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(report);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = report;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+      }
+      setDiagCopied(true);
+      window.setTimeout(() => setDiagCopied(false), 2200);
+    } catch {
+      setSaveFeedback({ kind: 'err', text: 'Clipboard unavailable in this browser context.' });
+    }
+  };
+
+  const handleExportSave = async () => {
+    const raw = Services.save.exportSaveJson?.();
+    if (!raw) {
+      setSaveFeedback({ kind: 'err', text: 'No local save found to export yet.' });
+      return;
+    }
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(raw);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    try {
+      const blob = new Blob([raw], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `glitchborn_save_${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      setSaveFeedback({
+        kind: 'ok',
+        text: copied
+          ? 'Save JSON copied to clipboard & downloaded!'
+          : 'Save JSON downloaded!',
+      });
+    } catch {
+      setSaveFeedback(
+        copied
+          ? { kind: 'ok', text: 'Save JSON copied to clipboard!' }
+          : { kind: 'err', text: 'Unable to export save in this environment.' },
+      );
+    }
+  };
+
+  const handleImportSave = () => {
+    const trimmed = importJsonText.trim();
+    if (!trimmed) {
+      setSaveFeedback({ kind: 'err', text: 'Paste a valid save JSON backup first.' });
+      return;
+    }
+    const result = Services.save.importSaveJson?.(trimmed);
+    if (!result) {
+      setSaveFeedback({ kind: 'err', text: 'Save import is unavailable.' });
+      return;
+    }
+    if (!result.ok) {
+      setSaveFeedback({ kind: 'err', text: result.error });
+      return;
+    }
+    onChangeSettings(result.profile);
+    setImportJsonText('');
+    setShowImportBox(false);
+    setSaveFeedback({ kind: 'ok', text: 'Save backup imported & verified!' });
+  };
 
   const masterVolume = profile.masterVolume ?? 0.85;
   const musicVolume = profile.musicVolume ?? 0.78;
   const sfxVolume = profile.sfxVolume ?? 0.65;
   const thumbstickSize: ThumbstickSize = profile.thumbstickSize ?? 'large';
   const thumbstickScale = profile.thumbstickScale ?? 1.0;
+  const thumbstickMode: ThumbstickMode = profile.thumbstickMode ?? localThumbstickMode;
+  const vhsFxMode: VhsFxMode = profile.vhsFxMode ?? 'full';
 
   const resolvedMetrics = getResolvedThumbstickMetrics(thumbstickSize, thumbstickScale);
   const scalePct = Math.round(resolvedMetrics.scale * 100);
   const activeModeMeta =
     THUMBSTICK_MODE_OPTIONS.find((m) => m.id === thumbstickMode) ?? THUMBSTICK_MODE_OPTIONS[0];
+  const activeVhsMeta =
+    VHS_FX_OPTIONS.find((m) => m.id === vhsFxMode) ?? VHS_FX_OPTIONS[0];
 
   const handleThumbstickModeChange = (nextMode: ThumbstickMode) => {
-    setThumbstickMode(nextMode);
+    setLocalThumbstickMode(nextMode);
     try {
       window.localStorage.setItem(THUMBSTICK_MODE_KEY, nextMode);
     } catch {
       // Ignore storage quota / private-browsing errors
     }
+    onChangeSettings({ thumbstickMode: nextMode });
   };
 
   return (
@@ -141,8 +258,34 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </label>
       </div>
 
-      {/* COMBAT FEEDBACK TOGGLES */}
-      <div className="space-y-2 border-t border-white/[0.06] pt-2.5">
+      {/* DISPLAY / BROADCAST & COMBAT FEEDBACK */}
+      <div className="space-y-2.5 border-t border-white/[0.06] pt-2.5">
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between text-[#D6CEEA]">
+            <span className="flex items-center gap-1.5 font-semibold">
+              <Tv className="h-3.5 w-3.5 text-[#C084FC]" /> VHS Broadcast FX
+            </span>
+            <span className="text-[11px] text-[#B4A2CE]">{activeVhsMeta.hint}</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {VHS_FX_OPTIONS.map((opt) => {
+              const active = vhsFxMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onChangeSettings({ vhsFxMode: opt.id })}
+                  className={`min-h-[38px] px-2 text-[11px] font-bold cursor-pointer ${
+                    active ? 'stone-button-primary text-white' : 'stone-button text-[#D6CEEA]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
         <div className="flex items-center justify-between">
           <span className="text-[#D6CEEA]">Floating Damage Numbers</span>
           <button
@@ -264,33 +407,150 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
         </div>
       </div>
 
-      {/* OPTIONAL 2-TAP FRESH LEVEL-1 PLAYTHROUGH RESET */}
-      {onResetProfile && (
-        <div className="border-t border-white/[0.06] pt-3">
+      {/* OPTIONAL REPLAY TUTORIAL & 2-TAP FRESH LEVEL-1 PLAYTHROUGH RESET */}
+      {(onReplayTutorial || onResetProfile) && (
+        <div className="space-y-2 border-t border-white/[0.06] pt-3">
+          {onReplayTutorial && (
+            <button
+              type="button"
+              onClick={onReplayTutorial}
+              className="stone-button flex min-h-[40px] w-full items-center justify-center gap-2 text-xs font-bold text-[#D8B4FE] cursor-pointer"
+            >
+              <Bot className="h-4 w-4 text-[#C084FC]" />
+              <span>Replay Lilbot Wake-Up</span>
+            </button>
+          )}
+          {onResetProfile && (
+            <button
+              type="button"
+              onClick={() => {
+                if (!confirmReset) {
+                  setConfirmReset(true);
+                } else {
+                  onResetProfile();
+                  setConfirmReset(false);
+                  onAfterReset?.();
+                }
+              }}
+              className={`flex min-h-[44px] w-full items-center justify-center gap-2 text-xs font-bold cursor-pointer ${
+                confirmReset ? 'stone-button-crimson text-white' : 'stone-button text-[#FDA4AF]'
+              }`}
+            >
+              <RotateCcw className="h-4 w-4" />
+              <span>
+                {confirmReset
+                  ? 'Tap Again to Wipe Save to Level 1'
+                  : 'Reset Progress to Level 1'}
+              </span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* PLAYTEST DIAGNOSTICS & SAVE TOOLS */}
+      <div className="space-y-2 border-t border-white/[0.06] pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-1.5">
+          <span className="flex items-center gap-1.5 font-semibold text-[#D6CEEA]">
+            <Terminal className="h-3.5 w-3.5 text-[#C084FC]" />
+            Playtest Diagnostics &amp; Save Tools
+          </span>
+          {!RELEASE_FLAGS.PAYWALL_ENFORCEMENT_ENABLED ? (
+            <span className="rounded-full border border-[#4ADE80]/35 bg-[#0F241A]/90 px-2 py-0.5 font-mono-num text-[9px] font-extrabold tracking-wide text-[#4ADE80]">
+              OPEN PLAYTEST MODE — ALL PAYWALLS UNLOCKED
+            </span>
+          ) : (
+            <span className="rounded-full border border-[#C084FC]/35 bg-[#191128]/90 px-2 py-0.5 font-mono-num text-[9px] font-extrabold tracking-wide text-[#D8B4FE]">
+              LIVE RELEASE MODE
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-3 gap-1.5">
+          <button
+            type="button"
+            onClick={handleCopyDiagnosticLog}
+            className="stone-button flex min-h-[38px] items-center justify-center gap-1 px-2 text-[10px] font-bold text-[#E9D5FF] cursor-pointer"
+          >
+            {diagCopied ? (
+              <>
+                <Check className="h-3.5 w-3.5 shrink-0 text-[#4ADE80]" />
+                <span className="text-[#4ADE80]">Copied!</span>
+              </>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5 shrink-0 text-[#C084FC]" />
+                <span className="truncate">Copy Diagnostic Log</span>
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleExportSave}
+            className="stone-button flex min-h-[38px] items-center justify-center gap-1 px-2 text-[10px] font-bold text-[#FDE68A] cursor-pointer"
+          >
+            <Download className="h-3.5 w-3.5 shrink-0 text-[#F59E0B]" />
+            <span className="truncate">Export Save</span>
+          </button>
+
           <button
             type="button"
             onClick={() => {
-              if (!confirmReset) {
-                setConfirmReset(true);
-              } else {
-                onResetProfile();
-                setConfirmReset(false);
-                onAfterReset?.();
-              }
+              setShowImportBox((prev) => !prev);
+              setSaveFeedback(null);
             }}
-            className={`flex min-h-[44px] w-full items-center justify-center gap-2 text-xs font-bold cursor-pointer ${
-              confirmReset ? 'stone-button-crimson text-white' : 'stone-button text-[#FDA4AF]'
+            className={`flex min-h-[38px] items-center justify-center gap-1 px-2 text-[10px] font-bold cursor-pointer ${
+              showImportBox ? 'stone-button-primary text-white' : 'stone-button text-[#38BDF8]'
             }`}
           >
-            <RotateCcw className="h-4 w-4" />
-            <span>
-              {confirmReset
-                ? 'Tap Again to Wipe Save to Level 1'
-                : 'Reset Progress to Level 1'}
-            </span>
+            <Upload className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Import Save</span>
           </button>
         </div>
-      )}
+
+        {showImportBox && (
+          <div className="space-y-1.5 rounded-xl border border-white/10 bg-[#090712]/90 p-2">
+            <textarea
+              value={importJsonText}
+              onChange={(e) => setImportJsonText(e.target.value)}
+              rows={3}
+              placeholder="Paste exported GlitchBorn save JSON here..."
+              className="w-full resize-none rounded-lg border border-white/10 bg-[#05040A] p-2 font-mono-num text-[10px] text-[#F3EFFF] placeholder-[#6F668A] focus:border-[#A855F7] focus:outline-none"
+            />
+            <div className="flex items-center justify-end gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowImportBox(false);
+                  setImportJsonText('');
+                }}
+                className="stone-button min-h-[32px] px-2.5 text-[10px] font-bold text-[#B8AED6] cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleImportSave}
+                className="stone-button-acid min-h-[32px] px-3 text-[10px] font-extrabold text-white cursor-pointer"
+              >
+                Apply Import
+              </button>
+            </div>
+          </div>
+        )}
+
+        {saveFeedback && (
+          <div
+            className={`rounded-xl px-2.5 py-1.5 font-mono-num text-[10px] font-bold ${
+              saveFeedback.kind === 'ok'
+                ? 'bg-[#0F1F18]/92 text-[#4ADE80]'
+                : 'bg-[#250B14]/92 text-[#FDA4AF]'
+            }`}
+          >
+            {saveFeedback.text}
+          </div>
+        )}
+      </div>
 
       {footer}
     </div>

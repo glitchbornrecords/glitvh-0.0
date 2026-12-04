@@ -2,29 +2,44 @@ import { useEffect, useState } from 'react';
 import { EnemyArchetype } from '../data/types';
 import {
   extractKeyedSpriteCell,
-  floodFillKeyBlackBackground,
   SpriteKeyMode,
   WhiteHoleMode,
 } from './SpriteKeyer';
-
 import heroObsidianBaseUrl from '../assets/images/cg_hero_obsidian_base_1796230588163.jpg';
 import heroesPlateUrl from '../assets/images/cartoon_gothic_cast_plate_1796229124271.jpg';
 import castComedyPlateUrl from '../assets/images/gl_cast_comedy_plate_1796234367138.jpg';
-import enemiesTrack1PlateUrl from '../assets/images/cartoon_gothic_enemies_t1_plate_1796229124440.jpg';
+import skinsPlateUrl from '../assets/images/gl_skins_plate_v1.jpg';
+import enemiesTrack1PlateUrl from '../assets/images/t1_feed_king_enemies_clean_1796343496872.jpg';
 import hospitalEnemiesPlateUrl from '../assets/images/gl_hospital_enemies_plate_1796234368452.jpg';
-import bossesTrack1PlateUrl from '../assets/images/cartoon_gothic_bosses_t1_plate_1796229131079.jpg';
+import bossesTrack1PlateUrl from '../assets/images/t1_feed_king_bosses_clean_1796343497898.jpg';
 import hospitalBossesPlateUrl from '../assets/images/gl_hospital_bosses_plate_1796234371808.jpg';
+import dollhouseEnemiesPlateUrl from '../assets/images/dollhouse_enemies_t3_plate.jpg';
+import dollhouseBossesPlateUrl from '../assets/images/dollhouse_bosses_t3_plate.jpg';
+import steelfleshEnemiesPlateUrl from '../assets/images/steelflesh_enemies_t4_plate.jpg';
+import steelfleshBossesPlateUrl from '../assets/images/steelflesh_bosses_t4_plate.jpg';
 import worldPropsPlateUrl from '../assets/images/cg_world_props_plate_1796230588546.jpg';
 import emblemsPlateUrl from '../assets/images/cg_emblems_plate_1796230590682.jpg';
 import littleBotCanonUrl from '../assets/images/gl_little_bot_canon_1796237940373.jpg';
 import arenaPropsSheetUrl from '../assets/images/gl_arena_props_sheet_1796237945351.jpg';
 
-export type BiomeVisualTheme = 'raw' | 'sanctuary' | 'feed_king' | 'fateful';
+export type BiomeVisualTheme =
+  | 'raw'
+  | 'sanctuary'
+  | 'feed_king'
+  | 'fateful'
+  | 'dollhouse'
+  | 'steel_and_flesh';
 
 export type GothicUnitKey =
   | 'hero_hooded'
   | 'skin_reaper_hood'
   | 'skin_horned_lager'
+  | 'skin_diaper_menace'
+  | 'skin_island_castaway'
+  | 'skin_reaper_shroud'
+  | 'skin_chaos_experiment'
+  | 'skin_mini_lager_horn'
+  | 'skin_crt_skull'
   | 'lilbot'
   | 'lager_bot'
   | 'lexicon_keeper'
@@ -55,19 +70,22 @@ interface PlateCellSpec {
   whiteHoles?: WhiteHoleMode;
   isSingle?: boolean;
   maxCellDim?: number;
+  variantHueShift?: 'cyan' | 'emerald' | 'crimson' | 'amber' | 'violet' | 'tropical' | 'chaos';
+  flipX?: boolean;
 }
 
 export const SANCTUARY_PLATE_URLS: string[] = [
   heroObsidianBaseUrl,
   littleBotCanonUrl,
   castComedyPlateUrl,
+  skinsPlateUrl,
   worldPropsPlateUrl,
   emblemsPlateUrl,
   arenaPropsSheetUrl,
 ];
 
 const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
-  // Base Obsidian-Armored Backwards-Hat Cartoon-Gothic Hero (1x1 on pure #FFFFFF — 100% color fidelity!)
+  // Base Obsidian-Armored Backwards-Hat Grim Ink-Comic Hero (1x1 on pure #FFFFFF)
   hero_hooded: {
     plateUrl: heroObsidianBaseUrl,
     cols: 1,
@@ -78,9 +96,9 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     keyMode: 'white',
     whiteHoles: 'lower',
     isSingle: true,
+    maxCellDim: 300,
   },
-
-  // Alternate Skins (3x2 on dark bg — strict threshold, adaptiveNeutralBg OFF so dark colors never drop out!)
+  // Alternate Legacy Skins (3x2 on dark bg — explicit keyMode: 'black')
   skin_reaper_hood: {
     plateUrl: heroesPlateUrl,
     cols: 3,
@@ -88,6 +106,7 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     col: 1,
     row: 0,
     threshold: 22,
+    keyMode: 'black',
     adaptiveNeutralBg: false,
   },
   skin_horned_lager: {
@@ -97,10 +116,77 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     col: 2,
     row: 0,
     threshold: 22,
+    keyMode: 'black',
     adaptiveNeutralBg: false,
   },
-
-  // Clean Dark-Inked Comedy Cast (2x2 on pure #FFFFFF — ZERO flashy rim glow!)
+  // Unlockable Hero & Companion Skins Plate (3x2 on pure #FFFFFF)
+  skin_diaper_menace: {
+    plateUrl: skinsPlateUrl,
+    cols: 3,
+    rows: 2,
+    col: 0,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: false,
+    maxCellDim: 300,
+  },
+  skin_island_castaway: {
+    plateUrl: skinsPlateUrl,
+    cols: 3,
+    rows: 2,
+    col: 1,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: false,
+    maxCellDim: 300,
+  },
+  skin_reaper_shroud: {
+    plateUrl: skinsPlateUrl,
+    cols: 3,
+    rows: 2,
+    col: 2,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: 'lower',
+    maxCellDim: 300,
+  },
+  skin_chaos_experiment: {
+    plateUrl: skinsPlateUrl,
+    cols: 3,
+    rows: 2,
+    col: 0,
+    row: 1,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: 'all',
+    maxCellDim: 260,
+  },
+  skin_mini_lager_horn: {
+    plateUrl: skinsPlateUrl,
+    cols: 3,
+    rows: 2,
+    col: 1,
+    row: 1,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: 'all',
+    maxCellDim: 260,
+  },
+  skin_crt_skull: {
+    plateUrl: skinsPlateUrl,
+    cols: 3,
+    rows: 2,
+    col: 2,
+    row: 1,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: 'all',
+    maxCellDim: 260,
+  },
+  // Grim Ink-Comic Comedy Cast (2x2 on pure #FFFFFF)
   lager_bot: {
     plateUrl: castComedyPlateUrl,
     cols: 2,
@@ -111,7 +197,7 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     keyMode: 'white',
     whiteHoles: 'all',
   },
-  // Canon Stylized Little Bot (weathered teal-patina, copper chestplate + triangle, amber eye + silver X eye)
+  // Canon Weathered Teal-Copper Little Bot (1x1 on pure #FFFFFF)
   lilbot: {
     plateUrl: littleBotCanonUrl,
     cols: 1,
@@ -134,8 +220,7 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     keyMode: 'white',
     whiteHoles: 'all',
   },
-
-  // Unified Cartoon-Gothic World Props & Sanctuary Landmarks (3x2 on pure #FFFFFF)
+  // Unified Grim Ink-Comic World Props & Sanctuary Landmarks (3x2 on pure #FFFFFF)
   vault_chest: {
     plateUrl: worldPropsPlateUrl,
     cols: 3,
@@ -191,8 +276,7 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     whiteHoles: 'all',
     maxCellDim: 260,
   },
-
-  // Unified Cartoon-Gothic Sanctuary Dock & HUD Emblems (3x2 on pure #FFFFFF)
+  // Unified Grim Ink-Comic Sanctuary Dock & HUD Emblems (3x2 on pure #FFFFFF)
   emblem_satchel: {
     plateUrl: emblemsPlateUrl,
     cols: 3,
@@ -259,7 +343,6 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     whiteHoles: false,
     maxCellDim: 140,
   },
-
   // Grounded 2.5D Sanctuary Props (2x2 on pure #FFFFFF)
   prop_forge_hearth: {
     plateUrl: arenaPropsSheetUrl,
@@ -284,21 +367,75 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     maxCellDim: 270,
   },
 
-  // Track 1 Cartoon-Gothic Standard Enemies (Doomscroll Drone & Bot-Farm Caster kept; goofy Moderation Brute from comedy plate)
-  DoomscrollDrone: { plateUrl: enemiesTrack1PlateUrl, cols: 2, rows: 2, col: 0, row: 0, threshold: 24 },
-  BotFarmCaster: { plateUrl: enemiesTrack1PlateUrl, cols: 2, rows: 2, col: 1, row: 0, threshold: 24 },
-  ModerationBrute: {
-    plateUrl: castComedyPlateUrl,
+  // === TAPE 01: FEED KING ROSTER (Unified Pure-White Grim Ink-Comic Plates) ===
+  DoomscrollDrone: {
+    plateUrl: enemiesTrack1PlateUrl,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: 'all',
+    maxCellDim: 240,
+  },
+  BotFarmCaster: {
+    plateUrl: enemiesTrack1PlateUrl,
     cols: 2,
     rows: 2,
     col: 1,
     row: 0,
     threshold: 226,
     keyMode: 'white',
+    whiteHoles: 'lower',
+    maxCellDim: 245,
+  },
+  ModerationBrute: {
+    plateUrl: enemiesTrack1PlateUrl,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 1,
+    threshold: 226,
+    keyMode: 'white',
     whiteHoles: 'all',
+    maxCellDim: 255,
+  },
+  ProxyHoundMiniBoss: {
+    plateUrl: bossesTrack1PlateUrl,
+    cols: 3,
+    rows: 1,
+    col: 0,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: 'lower',
+    maxCellDim: 305,
+  },
+  FeedKingMainBoss: {
+    plateUrl: bossesTrack1PlateUrl,
+    cols: 3,
+    rows: 1,
+    col: 1,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: 'lower',
+    maxCellDim: 325,
+  },
+  OverclockedSovereignBoss: {
+    plateUrl: bossesTrack1PlateUrl,
+    cols: 3,
+    rows: 1,
+    col: 2,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: 'lower',
+    maxCellDim: 325,
   },
 
-  // Track 2 Glitched Midnight Hospital Standard Enemies (2x2 on pure #FFFFFF — whiteHoles OFF so white coats stay solid!)
+  // === TAPE 02: FATEFUL HAUNTED HOSPITAL ROSTER (pure #FFFFFF — whiteHoles OFF for medical coats) ===
   FlatlineWisp: {
     plateUrl: hospitalEnemiesPlateUrl,
     cols: 2,
@@ -339,13 +476,6 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     keyMode: 'white',
     whiteHoles: false,
   },
-
-  // Track 1 Cartoon-Gothic Bosses (3x1 — Proxy Hound & Feed King kept!)
-  ProxyHoundMiniBoss: { plateUrl: bossesTrack1PlateUrl, cols: 3, rows: 1, col: 0, row: 0, threshold: 24 },
-  FeedKingMainBoss: { plateUrl: bossesTrack1PlateUrl, cols: 3, rows: 1, col: 1, row: 0, threshold: 24 },
-  OverclockedSovereignBoss: { plateUrl: bossesTrack1PlateUrl, cols: 3, rows: 1, col: 2, row: 0, threshold: 24 },
-
-  // Track 2 Glitched Midnight Hospital Bosses (3x1 on pure #FFFFFF — whiteHoles OFF so doctor/nurse garments stay intact!)
   CodeBlackMiniBoss: {
     plateUrl: hospitalBossesPlateUrl,
     cols: 3,
@@ -366,7 +496,7 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     threshold: 226,
     keyMode: 'white',
     whiteHoles: false,
-    maxCellDim: 300,
+    maxCellDim: 315,
   },
   ShatteredHeartMonsterBoss: {
     plateUrl: hospitalBossesPlateUrl,
@@ -377,11 +507,168 @@ const UNIT_ATLAS: Record<GothicUnitKey, PlateCellSpec> = {
     threshold: 226,
     keyMode: 'white',
     whiteHoles: false,
-    maxCellDim: 300,
+    maxCellDim: 325,
+  },
+
+  // === TAPE 03: CURSERY RHYMEZ POSSESSED DOLLHOUSE ROSTER (Dedicated Grim Ink-Comic Plates) ===
+  PorcelainStalker: {
+    plateUrl: dollhouseEnemiesPlateUrl,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: false,
+    maxCellDim: 240,
+  },
+  WindUpSoldier: {
+    plateUrl: dollhouseEnemiesPlateUrl,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: false,
+    maxCellDim: 240,
+  },
+  JackInBoxMimic: {
+    plateUrl: dollhouseEnemiesPlateUrl,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 1,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: false,
+    maxCellDim: 245,
+  },
+  StitchedPlushHorror: {
+    plateUrl: dollhouseEnemiesPlateUrl,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 1,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: false,
+    maxCellDim: 245,
+  },
+  ClockworkMatronMiniBoss: {
+    plateUrl: dollhouseBossesPlateUrl,
+    cols: 3,
+    rows: 1,
+    col: 0,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: false,
+    maxCellDim: 310,
+  },
+  PorcelainMatriarchBoss: {
+    plateUrl: dollhouseBossesPlateUrl,
+    cols: 3,
+    rows: 1,
+    col: 1,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: false,
+    maxCellDim: 320,
+  },
+  GrandDollhouseMawEncoreBoss: {
+    plateUrl: dollhouseBossesPlateUrl,
+    cols: 3,
+    rows: 1,
+    col: 2,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: false,
+    maxCellDim: 330,
+  },
+
+  // === TAPE 04: STEEL AND FLESH CYBER-FORGE ROSTER (Dedicated Grim Ink-Comic Plates) ===
+  CyberLabMonkey: {
+    plateUrl: steelfleshEnemiesPlateUrl,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: false,
+    maxCellDim: 240,
+  },
+  SuitEnforcerApe: {
+    plateUrl: steelfleshEnemiesPlateUrl,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: false,
+    maxCellDim: 250,
+  },
+  PsychonautScout: {
+    plateUrl: steelfleshEnemiesPlateUrl,
+    cols: 2,
+    rows: 2,
+    col: 0,
+    row: 1,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: false,
+    maxCellDim: 240,
+  },
+  EmberCircuitDrake: {
+    plateUrl: steelfleshEnemiesPlateUrl,
+    cols: 2,
+    rows: 2,
+    col: 1,
+    row: 1,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: 'lower',
+    maxCellDim: 245,
+  },
+  SuitedSilverbackMiniBoss: {
+    plateUrl: steelfleshBossesPlateUrl,
+    cols: 3,
+    rows: 1,
+    col: 0,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: false,
+    maxCellDim: 320,
+  },
+  DaBrigPsychonautBoss: {
+    plateUrl: steelfleshBossesPlateUrl,
+    cols: 3,
+    rows: 1,
+    col: 1,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: false,
+    maxCellDim: 325,
+  },
+  DragonDeepWithinEncoreBoss: {
+    plateUrl: steelfleshBossesPlateUrl,
+    cols: 3,
+    rows: 1,
+    col: 2,
+    row: 0,
+    threshold: 226,
+    keyMode: 'white',
+    whiteHoles: 'lower',
+    maxCellDim: 335,
   },
 };
 
-// Track which plate URLs have already been sliced into unitCanvasCache so we NEVER retain raw 4MB HTMLImageElements!
 const loadedPlateUrls = new Set<string>();
 const plateWaiters = new Map<string, Array<() => void>>();
 const unitCanvasCache = new Map<GothicUnitKey, HTMLCanvasElement>();
@@ -404,50 +691,75 @@ interface BiomeGradeProfile {
 }
 
 const BIOME_GRADE_PROFILES: Record<Exclude<BiomeVisualTheme, 'raw'>, BiomeGradeProfile> = {
-  // Clifftop Sanctuary: midnight lavender-slate moonlight & soft warm-cool balance
   sanctuary: {
     tintR: 138,
     tintG: 130,
     tintB: 186,
-    tintStrength: 0.16,
-    satScale: 0.88,
-    brightScale: 0.9,
-    highlightCeil: 218,
-    inkR: 14,
-    inkG: 12,
-    inkB: 24,
-    maxUnitDim: 220,
-    maxLargeDim: 270,
+    tintStrength: 0.14,
+    satScale: 0.94,
+    brightScale: 0.94,
+    highlightCeil: 226,
+    inkR: 9,
+    inkG: 9,
+    inkB: 13,
+    maxUnitDim: 228,
+    maxLargeDim: 280,
   },
-  // Feed King Procedural Clifftop: weathered gothic charcoal-lavender moonlight matching procedural flagstones
   feed_king: {
-    tintR: 132,
-    tintG: 124,
-    tintB: 176,
-    tintStrength: 0.17,
-    satScale: 0.89,
-    brightScale: 0.91,
-    highlightCeil: 220,
-    inkR: 13,
-    inkG: 11,
-    inkB: 21,
-    maxUnitDim: 216,
-    maxLargeDim: 276,
+    tintR: 126,
+    tintG: 122,
+    tintB: 174,
+    tintStrength: 0.16,
+    satScale: 0.94,
+    brightScale: 0.94,
+    highlightCeil: 224,
+    inkR: 9,
+    inkG: 9,
+    inkB: 13,
+    maxUnitDim: 228,
+    maxLargeDim: 290,
   },
-  // Fateful Midnight ER: cool wet stormy blue-teal fluorescent lighting matching ER floor & walls
   fateful: {
-    tintR: 96,
-    tintG: 148,
-    tintB: 164,
-    tintStrength: 0.25,
-    satScale: 0.82,
-    brightScale: 0.87,
-    highlightCeil: 204,
-    inkR: 10,
-    inkG: 18,
-    inkB: 24,
-    maxUnitDim: 208,
-    maxLargeDim: 268,
+    tintR: 88,
+    tintG: 132,
+    tintB: 172,
+    tintStrength: 0.18,
+    satScale: 0.9,
+    brightScale: 0.92,
+    highlightCeil: 218,
+    inkR: 9,
+    inkG: 9,
+    inkB: 13,
+    maxUnitDim: 228,
+    maxLargeDim: 290,
+  },
+  dollhouse: {
+    tintR: 146,
+    tintG: 108,
+    tintB: 184,
+    tintStrength: 0.17,
+    satScale: 0.94,
+    brightScale: 0.93,
+    highlightCeil: 220,
+    inkR: 9,
+    inkG: 9,
+    inkB: 13,
+    maxUnitDim: 228,
+    maxLargeDim: 296,
+  },
+  steel_and_flesh: {
+    tintR: 72,
+    tintG: 158,
+    tintB: 112,
+    tintStrength: 0.16,
+    satScale: 0.96,
+    brightScale: 0.94,
+    highlightCeil: 224,
+    inkR: 9,
+    inkG: 9,
+    inkB: 13,
+    maxUnitDim: 230,
+    maxLargeDim: 300,
   },
 };
 
@@ -461,10 +773,51 @@ function isLargeAssetKey(key: GothicUnitKey): boolean {
   );
 }
 
-/**
- * Produces a cached, scene-harmonized offscreen sprite whose pixel density, ink tone,
- * highlight ceiling, and ambient color wash match the active environment seamlessly.
- */
+function applyVariantTreatment(
+  src: HTMLCanvasElement,
+  spec: PlateCellSpec,
+): HTMLCanvasElement {
+  if (!spec.flipX && !spec.variantHueShift) return src;
+  const out = document.createElement('canvas');
+  out.width = src.width;
+  out.height = src.height;
+  const ctx = out.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return src;
+
+  ctx.save();
+  if (spec.flipX) {
+    ctx.translate(out.width, 0);
+    ctx.scale(-1, 1);
+  }
+  ctx.drawImage(src, 0, 0);
+  ctx.restore();
+
+  if (spec.variantHueShift) {
+    const id = ctx.getImageData(0, 0, out.width, out.height);
+    const px = id.data;
+    const tintMap: Record<NonNullable<PlateCellSpec['variantHueShift']>, [number, number, number, number]> = {
+      cyan: [56, 220, 255, 0.22],
+      emerald: [74, 222, 128, 0.24],
+      crimson: [244, 63, 94, 0.24],
+      amber: [245, 158, 11, 0.22],
+      violet: [179, 71, 255, 0.22],
+      tropical: [251, 146, 60, 0.26],
+      chaos: [232, 121, 249, 0.28],
+    };
+    const [tr, tg, tb, strength] = tintMap[spec.variantHueShift];
+    for (let i = 0; i < px.length; i += 4) {
+      if (px[i + 3] < 12) continue;
+      const lum = px[i] * 0.299 + px[i + 1] * 0.587 + px[i + 2] * 0.114;
+      if (lum < 32) continue; // preserve heavy #09090D comic ink contours!
+      px[i] = Math.min(255, Math.round(px[i] * (1 - strength) + tr * strength));
+      px[i + 1] = Math.min(255, Math.round(px[i + 1] * (1 - strength) + tg * strength));
+      px[i + 2] = Math.min(255, Math.round(px[i + 2] * (1 - strength) + tb * strength));
+    }
+    ctx.putImageData(id, 0, 0);
+  }
+  return out;
+}
+
 function buildHarmonizedCanvas(
   key: GothicUnitKey,
   base: HTMLCanvasElement,
@@ -514,31 +867,27 @@ function buildHarmonizedCanvas(
     const minC = Math.min(r, g, b);
     const chroma = maxC - minC;
 
-    // 1. Soften pitch-black cartoon outlines into deep biome ink matching background linework
     if (lum < 34 && chroma < 22) {
       const inkMix = 1 - lum / 34;
       r = r * (1 - inkMix * 0.65) + inkR * (inkMix * 0.65);
       g = g * (1 - inkMix * 0.65) + inkG * (inkMix * 0.65);
       b = b * (1 - inkMix * 0.65) + inkB * (inkMix * 0.65);
     } else {
-      // 2. Preserve vivid emissive highlights (eyes, neon skull accents) slightly while calming flats
-      const emissiveKeep = chroma > 95 && lum > 90 ? 0.45 : 1.0;
+      const emissiveKeep = chroma > 95 && lum > 90 ? 0.42 : 1.0;
       const effSat = 1 - (1 - satScale) * emissiveKeep;
       r = lum + (r - lum) * effSat;
       g = lum + (g - lum) * effSat;
       b = lum + (b - lum) * effSat;
 
-      // 3. Apply atmospheric biome wash & luminance balance
       const effTint = tintStrength * emissiveKeep;
       r = (r * (1 - effTint) + tintR * effTint) * brightScale;
       g = (g * (1 - effTint) + tintG * effTint) * brightScale;
       b = (b * (1 - effTint) + tintB * effTint) * brightScale;
 
-      // 4. Gently compress blown-out studio white highlights (e.g. bed sheets / lab coats)
       const postLum = r * 0.299 + g * 0.587 + b * 0.114;
       if (postLum > highlightCeil) {
-        const excess = (postLum - highlightCeil) * 0.62;
-        const compress = Math.max(0.76, (postLum - excess) / Math.max(1, postLum));
+        const excess = (postLum - highlightCeil) * 0.58;
+        const compress = Math.max(0.78, (postLum - excess) / Math.max(1, postLum));
         r *= compress;
         g *= compress;
         b *= compress;
@@ -558,41 +907,27 @@ function buildUnitCanvas(key: GothicUnitKey, img: HTMLImageElement): HTMLCanvasE
   const cached = unitCanvasCache.get(key);
   if (cached) return cached;
   const spec = UNIT_ATLAS[key];
-  if (!spec) return null;
+  if (!spec || !spec.plateUrl) return null;
   const keyMode = spec.keyMode ?? 'black';
   const whiteHoles = spec.whiteHoles ?? false;
-  const canvas = spec.isSingle
-    ? floodFillKeyBlackBackground(
-        img,
-        spec.threshold ?? (keyMode === 'white' ? 226 : 24),
-        Boolean(spec.adaptiveNeutralBg),
-        keyMode,
-        whiteHoles,
-        spec.maxCellDim ?? 320,
-      )
-    : extractKeyedSpriteCell(
-        img,
-        spec.cols,
-        spec.rows,
-        spec.col,
-        spec.row,
-        spec.threshold ?? (keyMode === 'white' ? 226 : 24),
-        Boolean(spec.adaptiveNeutralBg),
-        spec.maxCellDim ?? (key.includes('Boss') ? 300 : 240),
-        keyMode,
-        whiteHoles,
-      );
-  if (canvas) {
-    unitCanvasCache.set(key, canvas);
-  }
-  return canvas;
+  const raw = extractKeyedSpriteCell(
+    img,
+    spec.cols,
+    spec.rows,
+    spec.col,
+    spec.row,
+    spec.threshold ?? (keyMode === 'white' ? 226 : 24),
+    Boolean(spec.adaptiveNeutralBg),
+    spec.maxCellDim ?? (key.includes('Boss') ? 310 : 240),
+    keyMode,
+    whiteHoles,
+  );
+  if (!raw) return null;
+  const finalCanvas = applyVariantTreatment(raw, spec);
+  unitCanvasCache.set(key, finalCanvas);
+  return finalCanvas;
 }
 
-/**
- * Loads a plate image once, immediately slices ALL unit keys belonging to that plate into
- * compact offscreen canvases, and releases the raw decoded HTMLImageElement so multi-MB
- * source bitmaps are never held in GPU/RAM permanently.
- */
 function ensurePlateSliced(url: string, onDone: () => void): void {
   if (loadedPlateUrls.has(url)) {
     onDone();
@@ -616,7 +951,6 @@ function ensurePlateSliced(url: string, onDone: () => void): void {
       }
     }
     loadedPlateUrls.add(url);
-    // Explicitly release the full decoded source bitmap from memory
     img.onload = null;
     img.onerror = null;
     img.src = '';
@@ -658,7 +992,7 @@ export function loadGothicUnitSprite(
     return cached;
   }
   const spec = UNIT_ATLAS[key];
-  if (!spec) return null;
+  if (!spec || !spec.plateUrl) return null;
   ensurePlateSliced(spec.plateUrl, () => {
     const canvas = unitCanvasCache.get(key);
     if (canvas && onReady) onReady(canvas);
@@ -671,6 +1005,12 @@ const SANCTUARY_UNIT_KEYS: GothicUnitKey[] = [
   'lilbot',
   'lager_bot',
   'lexicon_keeper',
+  'skin_diaper_menace',
+  'skin_island_castaway',
+  'skin_reaper_shroud',
+  'skin_chaos_experiment',
+  'skin_mini_lager_horn',
+  'skin_crt_skull',
   'camp_constellation',
   'camp_satchel',
   'camp_bestiary',
@@ -711,6 +1051,34 @@ const TRACK_2_UNIT_KEYS: GothicUnitKey[] = [
   'ShatteredHeartMonsterBoss',
 ];
 
+const TRACK_3_UNIT_KEYS: GothicUnitKey[] = [
+  'hero_hooded',
+  'lilbot',
+  'vault_chest',
+  'shrine_blood_altar',
+  'PorcelainStalker',
+  'WindUpSoldier',
+  'JackInBoxMimic',
+  'StitchedPlushHorror',
+  'ClockworkMatronMiniBoss',
+  'PorcelainMatriarchBoss',
+  'GrandDollhouseMawEncoreBoss',
+];
+
+const TRACK_4_UNIT_KEYS: GothicUnitKey[] = [
+  'hero_hooded',
+  'lilbot',
+  'vault_chest',
+  'shrine_blood_altar',
+  'CyberLabMonkey',
+  'SuitEnforcerApe',
+  'PsychonautScout',
+  'EmberCircuitDrake',
+  'SuitedSilverbackMiniBoss',
+  'DaBrigPsychonautBoss',
+  'DragonDeepWithinEncoreBoss',
+];
+
 const TRACK_1_EXCLUSIVE_KEYS: GothicUnitKey[] = [
   'DoomscrollDrone',
   'BotFarmCaster',
@@ -730,43 +1098,57 @@ const TRACK_2_EXCLUSIVE_KEYS: GothicUnitKey[] = [
   'ShatteredHeartMonsterBoss',
 ];
 
+const TRACK_3_EXCLUSIVE_KEYS: GothicUnitKey[] = [
+  'PorcelainStalker',
+  'WindUpSoldier',
+  'JackInBoxMimic',
+  'StitchedPlushHorror',
+  'ClockworkMatronMiniBoss',
+  'PorcelainMatriarchBoss',
+  'GrandDollhouseMawEncoreBoss',
+];
+
+const TRACK_4_EXCLUSIVE_KEYS: GothicUnitKey[] = [
+  'CyberLabMonkey',
+  'SuitEnforcerApe',
+  'PsychonautScout',
+  'EmberCircuitDrake',
+  'SuitedSilverbackMiniBoss',
+  'DaBrigPsychonautBoss',
+  'DragonDeepWithinEncoreBoss',
+];
+
 export function evictInactiveBiomeSprites(activeTheme: Exclude<BiomeVisualTheme, 'raw'>): void {
-  const dropSuffix =
-    activeTheme === 'fateful'
-      ? '::feed_king'
-      : activeTheme === 'feed_king'
-        ? '::fateful'
-        : null;
-  if (!dropSuffix) return;
+  if (activeTheme === 'sanctuary') return;
+
+  const dropSuffixes: string[] = [];
+  const inactiveKeys: GothicUnitKey[] = [];
+  if (activeTheme !== 'feed_king') {
+    dropSuffixes.push('::feed_king');
+    inactiveKeys.push(...TRACK_1_EXCLUSIVE_KEYS);
+  }
+  if (activeTheme !== 'fateful') {
+    dropSuffixes.push('::fateful');
+    inactiveKeys.push(...TRACK_2_EXCLUSIVE_KEYS);
+  }
+  if (activeTheme !== 'dollhouse') {
+    dropSuffixes.push('::dollhouse');
+    inactiveKeys.push(...TRACK_3_EXCLUSIVE_KEYS);
+  }
+  if (activeTheme !== 'steel_and_flesh') {
+    dropSuffixes.push('::steel_and_flesh');
+    inactiveKeys.push(...TRACK_4_EXCLUSIVE_KEYS);
+  }
 
   for (const [k, canvas] of harmonizedCanvasCache.entries()) {
-    if (k.endsWith(dropSuffix)) {
+    if (dropSuffixes.some((suf) => k.endsWith(suf))) {
       canvas.width = 0;
       canvas.height = 0;
       harmonizedCanvasCache.delete(k);
     }
   }
 
-  // Also evict inactive track's raw unit canvases & cached thumbnail data URLs so GPU/RAM don't accumulate across track switches
-  const inactiveKeys =
-    activeTheme === 'fateful' ? TRACK_1_EXCLUSIVE_KEYS : TRACK_2_EXCLUSIVE_KEYS;
-  const affectedPlates = new Set<string>();
-
   for (const key of inactiveKeys) {
-    const rawCanvas = unitCanvasCache.get(key);
-    if (rawCanvas) {
-      rawCanvas.width = 0;
-      rawCanvas.height = 0;
-      unitCanvasCache.delete(key);
-    }
-    unitDataUrlCache.delete(key);
-
-    const spec = UNIT_ATLAS[key];
-    if (spec) {
-      affectedPlates.add(spec.plateUrl);
-    }
-
-    // Clear any remaining harmonized variants for this evicted unit key
     const prefix = `${key}::`;
     for (const [hk, hCanvas] of harmonizedCanvasCache.entries()) {
       if (hk.startsWith(prefix)) {
@@ -776,19 +1158,18 @@ export function evictInactiveBiomeSprites(activeTheme: Exclude<BiomeVisualTheme,
       }
     }
   }
-
-  // Mark affected plates as needing re-slice if the player switches back to the evicted track later
-  for (const url of affectedPlates) {
-    loadedPlateUrls.delete(url);
-  }
 }
 
 export function preloadSanctuaryUnitSprites(): Promise<void> {
-  const uniqueUrls = Array.from(
-    new Set(SANCTUARY_UNIT_KEYS.map((k) => UNIT_ATLAS[k].plateUrl)),
-  );
+  const uniqueUrls = new Set<string>();
+  for (const k of SANCTUARY_UNIT_KEYS) {
+    const spec = UNIT_ATLAS[k];
+    if (spec?.plateUrl) {
+      uniqueUrls.add(spec.plateUrl);
+    }
+  }
   return Promise.all(
-    uniqueUrls.map(
+    Array.from(uniqueUrls).map(
       (url) =>
         new Promise<void>((resolve) => {
           ensurePlateSliced(url, resolve);
@@ -797,22 +1178,29 @@ export function preloadSanctuaryUnitSprites(): Promise<void> {
   ).then(() => undefined);
 }
 
-export function preloadTrackUnitSprites(trackId: string): void {
-  const isFateful = trackId === 'track_02_fateful';
-  const theme: Exclude<BiomeVisualTheme, 'raw'> = isFateful ? 'fateful' : 'feed_king';
-  evictInactiveBiomeSprites(theme);
-  const keys = isFateful ? TRACK_2_UNIT_KEYS : TRACK_1_UNIT_KEYS;
+const TRACK_UNIT_KEYS_BY_ID: Record<
+  string,
+  { theme: Exclude<BiomeVisualTheme, 'raw'>; keys: GothicUnitKey[] }
+> = {
+  track_01_feed_king: { theme: 'feed_king', keys: TRACK_1_UNIT_KEYS },
+  track_02_fateful: { theme: 'fateful', keys: TRACK_2_UNIT_KEYS },
+  track_03_cursery_rhymez: { theme: 'dollhouse', keys: TRACK_3_UNIT_KEYS },
+  track_04_steel_and_flesh: { theme: 'steel_and_flesh', keys: TRACK_4_UNIT_KEYS },
+};
 
-  // Group track keys by plate URL so each plate pre-warms its harmonized canvases immediately upon slicing
+export function preloadTrackUnitSprites(trackId: string): void {
+  const entry = TRACK_UNIT_KEYS_BY_ID[trackId] ?? TRACK_UNIT_KEYS_BY_ID.track_01_feed_king;
+  const { theme, keys } = entry;
+  evictInactiveBiomeSprites(theme);
+
   const keysByPlate = new Map<string, GothicUnitKey[]>();
   for (const k of keys) {
-    const url = UNIT_ATLAS[k].plateUrl;
+    const spec = UNIT_ATLAS[k];
+    const url = spec?.plateUrl;
+    if (!url) continue;
     const list = keysByPlate.get(url);
-    if (list) {
-      list.push(k);
-    } else {
-      keysByPlate.set(url, [k]);
-    }
+    if (list) list.push(k);
+    else keysByPlate.set(url, [k]);
   }
 
   keysByPlate.forEach((plateKeys, url) => {

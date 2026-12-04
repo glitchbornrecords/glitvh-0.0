@@ -1,301 +1,301 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { BookOpen, Disc3, Play, Shield, X } from 'lucide-react';
 import { PlayerProfile } from '../data/types';
-import { CURRENT_BUILD, RELEASE_NOTES } from '../data/releaseNotes';
-import { preloadSanctuaryUnitSprites } from '../engine/GothicUnitSprites';
+import { TRACK_CATALOG } from '../data/tracks';
+import { getEpisodeByTrackId } from '../data/episodes';
+import { SERVICE_APP_VERSION } from '../services/ServiceProviders';
+import {
+  preloadSanctuaryUnitSprites,
+  preloadTrackUnitSprites,
+} from '../engine/GothicUnitSprites';
+import portraitKeyArtUrl from '../assets/images/glitchborn_portrait_keyart_1796344169641.jpg';
 
-import startupSplashUrl from '../assets/images/startup_sanctuary_splash_1796180477719.jpg';
-import campClifftopUrl from '../assets/images/gl_sanctuary_clifftop_1796234358743.jpg';
+const CHRONICLE_NOTES: string[] = [
+  'Four playable song-synced VHS crypts: Feed King, Fateful, Cursery Rhymez, and Steel and Flesh.',
+  'Three.js 2.5D cel-shaded gothic arenas with heavy #09090D ink outlines, player lantern light, and live 3D extraction beams.',
+  'Unified Hades x Darkest Dungeon x GlitchBorn hand-inked character, enemy, and boss sprite plates.',
+  'Glitch-Grid relic satchel with 84 synergies, Lager Bot Relic Forge, Risk Contracts, and Encore Loops.',
+];
 
 interface StartupLoadingScreenProps {
   profile: PlayerProfile;
-  onEnter: () => void;
+  onPlayTrack: (trackIndex: number) => void;
+  onEnterSanctuary: (trackIndex: number) => void;
 }
+
+const TAPE_ACCENTS = ['#A855F7', '#EF4444', '#84CC16', '#22C55E'];
 
 /**
- * Synchronously unlocks WebAudio inside the user click gesture before any async fade timeout.
- */
-function unlockWebAudioSync(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
-    }
-    const buffer = ctx.createBuffer(1, 1, 22050);
-    const source = ctx.createBufferSource();
-    source.buffer = buffer;
-    source.connect(ctx.destination);
-    source.start(0);
-    source.onended = () => {
-      try {
-        source.disconnect();
-      } catch {
-        // ignore
-      }
-      void ctx.close().catch(() => {});
-    };
-  } catch {
-    // Ignore restricted WebAudio environments
-  }
-}
-
-function preloadImage(src: string): Promise<void> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    const finish = () => {
-      img.onload = null;
-      img.onerror = null;
-      resolve();
-    };
-    img.onload = finish;
-    img.onerror = finish;
-    img.src = src;
-  });
-}
-
-/**
- * PORTRAIT-FIRST GOTHIC STARTUP & UPDATE STATUS LOADING SCREEN
- * - Seamless painted art continuity with the Clifftop Sanctuary & Track Portal
- * - Preloads ONLY Sanctuary essentials before entry (combat plates stream cleanly on run launch)
- * - Displays live build/update status and expandable What's New release history
+ * ANDROID 9:16 PORTRAIT HOMEPAGE FRONT MENU
+ * - Engineered strictly for 360px–450px vertical Android framing
+ * - Unobstructed center hero showcase over our bespoke 9:16 comic key art
+ * - Clean top title lockup + bottom 2x2 VHS Tape Deck & thumb-friendly Play / Sanctuary buttons
  */
 export const StartupLoadingScreen: React.FC<StartupLoadingScreenProps> = ({
   profile,
-  onEnter,
+  onPlayTrack,
+  onEnterSanctuary,
 }) => {
-  const [progress, setProgress] = useState(12);
-  const [stageLabel, setStageLabel] = useState('Checking local archive');
-  const [ready, setReady] = useState(false);
-  const [exiting, setExiting] = useState(false);
-  const [showNotes, setShowNotes] = useState(false);
-  const [splashLoaded, setSplashLoaded] = useState(false);
-  const exitTimerRef = useRef<number | null>(null);
+  const initialIndex = Math.max(
+    0,
+    Math.min(TRACK_CATALOG.length - 1, profile.selectedTrackIndex ?? 0),
+  );
+  const [selectedIndex, setSelectedIndex] = useState<number>(initialIndex);
+  const [spritesReady, setSpritesReady] = useState<boolean>(false);
+  const [showNotes, setShowNotes] = useState<boolean>(false);
 
+  const selectedTrack = TRACK_CATALOG[selectedIndex] ?? TRACK_CATALOG[0];
+  const selectedEpisode = getEpisodeByTrackId(selectedTrack.trackId);
+  const activeAccent =
+    selectedEpisode.vhsProfile.cassetteAccent ?? TAPE_ACCENTS[selectedIndex] ?? '#A855F7';
+
+  // Silently warm up painted sprite atlases on boot so first-frame entry is instant
   useEffect(() => {
+    let alive = true;
+    const warmStart = window.setTimeout(() => {
+      if (alive) setSpritesReady(true);
+    }, 650);
+    preloadTrackUnitSprites(selectedTrack.trackId);
+    preloadSanctuaryUnitSprites()
+      .then(() => {
+        if (alive) setSpritesReady(true);
+      })
+      .catch(() => {
+        if (alive) setSpritesReady(true);
+      });
     return () => {
-      if (exitTimerRef.current !== null) {
-        window.clearTimeout(exitTimerRef.current);
-        exitTimerRef.current = null;
-      }
+      alive = false;
+      window.clearTimeout(warmStart);
     };
-  }, []);
+  }, [selectedTrack.trackId]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const startedAt = performance.now();
-
-    // Safety net so slow or restricted mobile browsers never stall on startup
-    const safetyTimer = window.setTimeout(() => {
-      if (!cancelled) {
-        setProgress(100);
-        setStageLabel('Sanctuary ready');
-        setReady(true);
-      }
-    }, 3600);
-
-    const runBootSequence = async () => {
-      if (cancelled) return;
-      setProgress(24);
-      setStageLabel('Loading Clifftop Sanctuary');
-
-      await Promise.all([
-        preloadImage(startupSplashUrl),
-        preloadImage(campClifftopUrl),
-      ]);
-      if (cancelled) return;
-
-      setProgress(62);
-      setStageLabel('Awakening Sanctuary cast & relics');
-
-      await Promise.all([
-        preloadSanctuaryUnitSprites(),
-        typeof document !== 'undefined' && document.fonts?.ready
-          ? Promise.race([
-              document.fonts.ready.then(() => undefined),
-              new Promise<void>((r) => window.setTimeout(r, 700)),
-            ])
-          : Promise.resolve(),
-      ]);
-      if (cancelled) return;
-
-      setProgress(92);
-      setStageLabel('Syncing update notes');
-
-      // Keep a brief, smooth reveal even on cached desktop reloads
-      const elapsed = performance.now() - startedAt;
-      const minDisplayMs = 480;
-      if (elapsed < minDisplayMs) {
-        await new Promise<void>((r) => window.setTimeout(r, minDisplayMs - elapsed));
-      }
-      if (cancelled) return;
-
-      window.clearTimeout(safetyTimer);
-      setProgress(100);
-      setStageLabel('Sanctuary ready');
-      setReady(true);
-    };
-
-    runBootSequence();
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(safetyTimer);
-    };
-  }, []);
-
-  const handleEnter = () => {
-    if (!ready || exiting) return;
-    // Synchronously unlock WebAudio inside the click gesture before the 220ms fade timeout
-    unlockWebAudioSync();
-    setExiting(true);
-    exitTimerRef.current = window.setTimeout(() => {
-      exitTimerRef.current = null;
-      onEnter();
-    }, 220);
-  };
-
-  const latestRelease = RELEASE_NOTES[0];
-  const saveSummary =
-    profile.totalExtractedRuns === 0 && profile.totalKills === 0
-      ? `Level ${profile.overallLevel} · Fresh Playthrough`
-      : `Level ${profile.overallLevel} · ${profile.totalExtractedRuns} Extracted · ${profile.totalKills} Foes`;
+  const hasProgress =
+    profile.totalKills > 0 || profile.totalExtractedRuns > 0 || profile.overallLevel > 1;
 
   return (
-    <div
-      className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-[#06050B] select-none transition-opacity duration-200"
-      style={{ opacity: exiting ? 0 : 1 }}
-    >
-      {/* FULL-BLEED BESPOKE PAINTED GOTHIC SPLASH ART + RESILIENT FALLBACK */}
-      <div
-        className="pointer-events-none absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(ellipse at 50% 38%, rgba(124, 58, 237, 0.24) 0%, rgba(16, 12, 28, 0.94) 60%, #050409 100%)',
-        }}
-      >
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[#06050B] text-[#F5EFE6] select-none">
+      {/* BESPOKE 9:16 HAND-INKED PORTRAIT KEY ART */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
         <img
-          src={startupSplashUrl}
-          alt="GlitchBorn Clifftop Sanctuary and Track Portal at midnight"
+          src={portraitKeyArtUrl}
+          alt="Crypt Extractor: GlitchBorn Key Art"
+          className="h-full w-full object-cover object-top"
           referrerPolicy="no-referrer"
-          onLoad={() => setSplashLoaded(true)}
-          className="h-full w-full object-cover object-center transition-opacity duration-300"
-          style={{ opacity: splashLoaded ? 1 : 0 }}
         />
-        {/* Measured top & bottom obsidian scrims keep text ultra-legible without dimming the hero or portal */}
+        {/* Clean vertical vignette: keeps Hero, Lilbot & Rift Portal crystal-clear in the center */}
         <div
           className="absolute inset-0"
           style={{
             background:
-              'linear-gradient(180deg, rgba(5,4,10,0.82) 0%, rgba(5,4,10,0.22) 26%, rgba(5,4,10,0.08) 50%, rgba(5,4,10,0.68) 74%, rgba(5,4,10,0.96) 100%)',
+              'linear-gradient(180deg, rgba(6,5,11,0.78) 0%, rgba(6,5,11,0.12) 20%, rgba(6,5,11,0.02) 50%, rgba(6,5,11,0.76) 72%, rgba(6,5,11,0.97) 100%)',
           }}
         />
       </div>
 
-      {/* TOP TITLE LOCKUP */}
-      <header className="pt-safe relative z-10 flex flex-col items-center px-5 pt-7 text-center">
-        <h1 className="font-glitch text-spectral text-3xl font-black tracking-[0.14em] sm:text-4xl">
-          GLITCHBORN
-        </h1>
-        <p className="mt-1.5 font-display text-xs tracking-[0.2em] text-[#D8CCF0]">
-          Crypt Extractor
-        </p>
-        <div className="mt-2 flex items-center justify-center gap-2 font-mono-num text-[11px] text-[#A99EC4]">
-          <span>Build {CURRENT_BUILD.version}</span>
-          <span aria-hidden="true">·</span>
-          <span>{CURRENT_BUILD.channel}</span>
-          <span aria-hidden="true">·</span>
-          <span className="text-[#C8F7D6]">{CURRENT_BUILD.statusText}</span>
-        </div>
-      </header>
+      {/* PORTRAIT INNER COMIC HAIRLINE FRAME */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-2 z-10 border border-[#E5B869]/20"
+      />
 
-      {/* BOTTOM THUMB-ZONE LOADING & UPDATE STATUS PANEL */}
-      <section className="pb-safe relative z-10 flex flex-col gap-3 px-4 pb-5">
-        <div className="stone-panel flex flex-col gap-3 p-4">
-          {/* Update Status Header & Expandable Update Log Toggle */}
-          <div className="flex items-center justify-between gap-2">
-            <div className="min-w-0">
-              <div className="font-display text-xs font-bold tracking-wide text-[#F3ECFF]">
-                Update {latestRelease.version} · {latestRelease.title}
+      {/* FOREGROUND PORTRAIT STACK */}
+      <div className="relative z-20 flex h-full w-full flex-col justify-between px-3.5 pb-4 pt-safe">
+        {/* TOP TITLE LOCKUP */}
+        <header className="flex items-start justify-between gap-2 pt-3">
+          <div className="min-w-0">
+            <span className="font-display block text-[10px] font-bold uppercase tracking-[0.32em] text-[#E5B869]">
+              Crypt Extractor
+            </span>
+            <h1 className="font-glitch mt-0.5 text-[32px] font-black leading-[0.94] tracking-[0.06em] text-[#FAF4EA]">
+              GLITCHBORN
+            </h1>
+            <div className="mt-1.5 h-[2.5px] w-28 bg-gradient-to-r from-[#A855F7] via-[#E5B869] to-transparent" />
+            {hasProgress && (
+              <div className="mt-1.5 flex items-center gap-2 font-mono-num text-[10px] font-semibold text-[#D6C9EA]">
+                <span>
+                  LV <strong className="text-[#4ADE80]">{profile.overallLevel}</strong>
+                </span>
+                <span className="text-white/25">·</span>
+                <span>
+                  <strong className="text-[#FAF4EA]">{profile.totalExtractedRuns}</strong> EXT
+                </span>
+                <span className="text-white/25">·</span>
+                <span>
+                  <strong className="text-[#F59E0B]">{profile.totalKills.toLocaleString()}</strong> K
+                </span>
               </div>
-              <div className="mt-0.5 truncate text-[11px] text-[#B4A9CF]">
-                {latestRelease.highlights[0]}
-              </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowNotes((prev) => !prev)}
-              aria-expanded={showNotes}
-              className="stone-button flex min-h-[40px] shrink-0 items-center gap-1 px-3 text-[11px] font-semibold text-[#E5DCF8] whitespace-nowrap cursor-pointer"
-            >
-              <span>{showNotes ? 'Hide Notes' : 'Update Log'}</span>
-              {showNotes ? (
-                <ChevronDown className="h-3.5 w-3.5 text-[#C084FC]" />
-              ) : (
-                <ChevronUp className="h-3.5 w-3.5 text-[#C084FC]" />
-              )}
-            </button>
+            )}
           </div>
 
-          {/* Expandable Release Notes Drawer */}
-          {showNotes && (
-            <div className="max-h-[34dvh] space-y-3 overflow-y-auto border-t border-white/[0.06] pt-3 pr-1 text-xs">
-              {RELEASE_NOTES.map((entry) => (
-                <div key={entry.version} className="space-y-1.5">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="font-display text-xs font-bold text-[#EFE7FF]">
-                      v{entry.version} · {entry.title}
-                    </span>
-                    <span className="shrink-0 font-mono-num text-[10px] text-[#9E93BA]">
-                      {entry.date}
-                    </span>
-                  </div>
-                  <ul className="space-y-1 pl-3 text-[11px] leading-relaxed text-[#CFC6E4]">
-                    {entry.highlights.map((line, i) => (
-                      <li key={i} className="list-disc marker:text-[#A855F7]">
-                        {line}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => setShowNotes(true)}
+            aria-label="Open GlitchBorn Chronicle"
+            className="ink-btn-secondary flex h-10 w-10 shrink-0 items-center justify-center text-[#EFE6F9] cursor-pointer"
+          >
+            <BookOpen className="h-4 w-4 text-[#E5B869]" />
+          </button>
+        </header>
 
-          {/* Live Startup Loading Progress Bar */}
-          <div className="space-y-1.5 border-t border-white/[0.06] pt-3">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="text-[#D6CEEA]">{stageLabel}</span>
-              <span className="font-mono-num font-bold text-[#E9D5FF]">{progress}%</span>
+        {/* BOTTOM ANDROID THUMB-ERGONOMIC DECK & LAUNCH STACK */}
+        <div className="mt-auto flex flex-col gap-2.5">
+          {/* 2x2 VHS TAPE SELECTOR */}
+          <section aria-label="Select Tape">
+            <div className="mb-1.5 flex items-center justify-between px-0.5">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="font-mono-num text-[10px] font-extrabold uppercase tracking-[0.18em]"
+                  style={{ color: activeAccent }}
+                >
+                  {selectedTrack.tapeCode}
+                </span>
+                <span className="text-white/30">·</span>
+                <span className="font-display text-[11px] font-bold uppercase tracking-[0.12em] text-[#FAF4EA]">
+                  {selectedTrack.displayName}
+                </span>
+              </div>
+              <span className="font-mono-num text-[10px] font-semibold text-[#C6B8DC]">
+                {spritesReady ? `${selectedTrack.bpm} BPM` : 'Loading ink…'}
+              </span>
             </div>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-[#07050D]">
-              <div
-                className="h-full rounded-full bg-gradient-to-r from-[#7C3AED] via-[#C084FC] to-[#38BDF8] transition-all duration-200"
-                style={{ width: `${progress}%` }}
-              />
-            </div>
-          </div>
 
-          {/* Save Continuity Summary & Primary Enter CTA */}
+            <div className="grid grid-cols-2 gap-2">
+              {TRACK_CATALOG.map((track, idx) => {
+                const isSelected = idx === selectedIndex;
+                const ep = getEpisodeByTrackId(track.trackId);
+                const accent = ep.vhsProfile.cassetteAccent ?? TAPE_ACCENTS[idx] ?? '#A855F7';
+                const clears = profile.trackMastery?.[track.trackId]?.clears ?? 0;
+
+                return (
+                  <button
+                    key={track.trackId}
+                    type="button"
+                    onClick={() => setSelectedIndex(idx)}
+                    className={`group relative flex items-center gap-2 overflow-hidden border-[2.5px] border-[#09090D] bg-[#100C1C]/94 p-1.5 text-left transition-transform cursor-pointer ${
+                      isSelected ? 'bg-[#1A122E]/96' : 'opacity-82 active:scale-[0.98]'
+                    }`}
+                    style={{
+                      boxShadow: isSelected
+                        ? `3px 3px 0 #09090D, 0 0 18px ${accent}44, inset 0 0 0 1.5px ${accent}`
+                        : '3px 3px 0 #09090D, inset 0 1px 0 rgba(255,255,255,0.08)',
+                    }}
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="absolute bottom-0 left-0 top-0 w-1"
+                      style={{ backgroundColor: accent }}
+                    />
+
+                    <div className="relative ml-1 h-11 w-11 shrink-0 overflow-hidden border-[2px] border-[#09090D] bg-[#08060F]">
+                      {track.cutsceneUrl ? (
+                        <img
+                          src={track.cutsceneUrl}
+                          alt={track.displayName}
+                          className="h-full w-full object-cover"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <div className="flex h-full w-full items-center justify-center">
+                          <Disc3 className="h-4 w-4 text-[#A855F7]" />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span
+                          className="font-mono-num text-[9px] font-extrabold uppercase tracking-wider"
+                          style={{ color: accent }}
+                        >
+                          {track.tapeCode}
+                        </span>
+                        <span className="font-mono-num text-[9px] text-[#B8AAD0]">{track.bpm}</span>
+                      </div>
+                      <div className="font-display mt-0.5 truncate text-[11px] font-extrabold text-[#FAF4EA]">
+                        {track.displayName}
+                      </div>
+                      <div className="truncate font-mono-num text-[9px] text-[#A99AC2]">
+                        {clears > 0 ? `${clears} Cleared` : ep.genreTag}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* PRIMARY PLAY + SECONDARY SANCTUARY ACTIONS */}
           <div className="flex flex-col gap-2 pt-0.5">
-            <div className="text-center font-mono-num text-[11px] text-[#A99EC4]">
-              {saveSummary}
-            </div>
             <button
               type="button"
-              onClick={handleEnter}
-              disabled={!ready}
-              className="stone-button-primary min-h-[48px] w-full font-display text-sm font-bold tracking-wider text-white disabled:opacity-55 cursor-pointer"
+              onClick={() => onPlayTrack(selectedIndex)}
+              className="ink-btn-primary flex h-12 w-full items-center justify-center gap-2 px-4 font-display text-[13px] font-black uppercase tracking-[0.14em] text-white cursor-pointer whitespace-nowrap"
             >
-              {ready ? 'Enter Sanctuary' : 'Loading Sanctuary...'}
+              <Play className="h-4 w-4 fill-current" />
+              <span>
+                {profile.tutorialPhase === 'cold_open' && selectedIndex === 0
+                  ? 'Begin Tape 01 · Feed King'
+                  : `Play ${selectedTrack.displayName}`}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onEnterSanctuary(selectedIndex)}
+              className="ink-btn-secondary flex h-11 w-full items-center justify-center gap-2 px-4 font-display text-xs font-extrabold uppercase tracking-[0.14em] text-[#F2E9FA] cursor-pointer whitespace-nowrap"
+            >
+              <Shield className="h-4 w-4 text-[#E5B869]" />
+              <span>Enter Sanctuary</span>
             </button>
           </div>
         </div>
-      </section>
+      </div>
+
+      {/* OPTIONAL CHRONICLE DRAWER */}
+      {showNotes && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#040308]/88 p-4"
+          onClick={() => setShowNotes(false)}
+        >
+          <div
+            className="ink-panel relative flex max-h-[78dvh] w-full max-w-[390px] flex-col overflow-hidden p-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-2.5">
+              <div>
+                <div className="font-display text-sm font-black uppercase tracking-wider text-[#FAF4EA]">
+                  GlitchBorn Chronicle
+                </div>
+                <div className="font-mono-num text-[10px] text-[#B8AAD0]">
+                  Edition {SERVICE_APP_VERSION} · Android Portrait
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowNotes(false)}
+                aria-label="Close Chronicle"
+                className="ink-btn-secondary flex h-9 w-9 items-center justify-center text-[#EFE6F9] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <ul className="mt-3 space-y-2 overflow-y-auto pr-1 text-xs leading-relaxed text-[#E3D8F3]">
+              {CHRONICLE_NOTES.map((note, idx) => (
+                <li
+                  key={idx}
+                  className="flex items-start gap-2 border-l-2 border-[#A855F7]/70 pl-2.5"
+                >
+                  <span className="font-mono-num text-[10px] font-bold text-[#E5B869]">
+                    {String(idx + 1).padStart(2, '0')}
+                  </span>
+                  <span>{note}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

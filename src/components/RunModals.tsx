@@ -1,14 +1,19 @@
 import React, { useState } from 'react';
 import {
+  ExternalLink,
   Flame,
+  HeartPulse,
   Lock,
+  Music2,
   RefreshCw,
   Settings,
   Shield,
   Skull,
   Sparkles,
   Swords,
+  Zap,
 } from 'lucide-react';
+import { RELEASE_FLAGS } from '../config/releaseFlags';
 import {
   ActiveBoostKind,
   BackpackItemInstance,
@@ -154,6 +159,7 @@ export const LevelUpModal: React.FC<{
   hasTwinMythicKeystone?: boolean;
   onSelect: (card: RolledSynergyCard) => void;
   onReroll: () => void;
+  onAdReroll?: () => void;
   onSkipToSynergies?: () => void;
 }> = ({
   level,
@@ -168,6 +174,7 @@ export const LevelUpModal: React.FC<{
   hasTwinMythicKeystone = false,
   onSelect,
   onReroll,
+  onAdReroll,
   onSkipToSynergies,
 }) => {
   const isSkillUnlockDraft = draftMode === 'skill_unlock' || draftMode === 'fallback_unlock';
@@ -208,15 +215,31 @@ export const LevelUpModal: React.FC<{
                 <span>Synergies</span>
               </button>
             )}
-            <button
-              type="button"
-              onClick={onReroll}
-              disabled={freeRerolls <= 0}
-              className="stone-button flex min-h-[38px] items-center gap-1.5 px-2.5 text-[11px] font-bold text-[#F3EFFF] disabled:opacity-45 cursor-pointer"
-            >
-              <RefreshCw className="h-3.5 w-3.5 text-[#C084FC]" />
-              <span>Reroll ({freeRerolls})</span>
-            </button>
+            {freeRerolls === 0 && onAdReroll ? (
+              <button
+                type="button"
+                onClick={onAdReroll}
+                className="stone-button-acid flex min-h-[38px] items-center gap-1.5 px-2.5 text-[10px] font-extrabold text-white cursor-pointer sm:text-[11px]"
+              >
+                <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+                <span>BONUS REROLL (AD)</span>
+                {!RELEASE_FLAGS.ADS_LIVE_MODE && (
+                  <span className="rounded bg-black/35 px-1.5 py-0.5 font-mono-num text-[9px] font-extrabold text-[#BBF7D0]">
+                    [PLAYTEST FREE]
+                  </span>
+                )}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onReroll}
+                disabled={freeRerolls <= 0}
+                className="stone-button flex min-h-[38px] items-center gap-1.5 px-2.5 text-[11px] font-bold text-[#F3EFFF] disabled:opacity-45 cursor-pointer"
+              >
+                <RefreshCw className="h-3.5 w-3.5 text-[#C084FC]" />
+                <span>Reroll ({freeRerolls})</span>
+              </button>
+            )}
           </div>
         }
       >
@@ -469,8 +492,8 @@ export const PauseModal: React.FC<{
         title={view === 'menu' ? 'Run Paused' : 'Options'}
         subtitle={
           view === 'menu'
-            ? 'Combat frozen · Audio paused'
-            : 'Audio mix, combat feedback & camera shake'
+            ? 'PAUSE ❚❚ // Combat frozen · Audio paused'
+            : 'Audio mix, VHS broadcast FX & thumbstick controls'
         }
         shapeVariant="crest"
         onClose={onResume}
@@ -627,6 +650,11 @@ export const RunEndModal: React.FC<{
   levelAfter?: number;
   overallXp?: number;
   overallXpToNext?: number;
+  canRewardedRevive?: boolean;
+  onRewardedRevive?: () => void;
+  canRewardedBoost?: boolean;
+  rewardedBoostApplied?: boolean;
+  onRewardedBoost?: () => void;
   onReturnHub: () => void;
   onPlayAgain: () => void;
 }> = ({
@@ -643,6 +671,11 @@ export const RunEndModal: React.FC<{
   levelAfter,
   overallXp,
   overallXpToNext,
+  canRewardedRevive = false,
+  onRewardedRevive,
+  canRewardedBoost = false,
+  rewardedBoostApplied = false,
+  onRewardedBoost,
   onReturnHub,
   onPlayAgain,
 }) => {
@@ -695,18 +728,37 @@ export const RunEndModal: React.FC<{
         ? '#FDBA74'
         : '#E9D5FF';
   const showShards = typeof salvageShards === 'number';
+  const vhsBroadcastStamp = extracted
+    ? 'PLAYBACK COMPLETE // TAPE EXTRACTED'
+    : 'NO SIGNAL // TAPE EJECTED';
+  const vhsTrackLine = `${track.channelLabel ?? 'CH-01'} • ${track.tapeCode ?? track.archiveCode} · ${track.displayName}`;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#040307]/94 p-2 sm:p-4">
       <GothicFiligreeFrame
         title={frameTitle}
-        subtitle={`${track.archiveCode} · ${track.displayName}`}
+        subtitle={vhsTrackLine}
         accentHex={frameAccent}
         shapeVariant={extracted ? 'portal' : 'crest'}
         maxWidthClass="max-w-2xl"
       >
         <div className="flex min-h-0 flex-1 flex-col gap-3">
           <div className="verdict-plaque flex flex-col items-center justify-center gap-1.5 px-4 py-3 text-center">
+            <div
+              className={`vhs-osd-font inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[9.5px] font-bold ${
+                extracted
+                  ? 'border-[#C084FC]/30 bg-[#140E24]/85 text-[#D8B4FE]'
+                  : 'border-[#E11D48]/35 bg-[#1B0912]/85 text-[#FDA4AF]'
+              }`}
+            >
+              <span
+                className={`inline-block h-1.5 w-1.5 rounded-full ${
+                  extracted ? 'bg-[#4ADE80]' : 'bg-[#E11D48]'
+                }`}
+                aria-hidden="true"
+              />
+              <span>{vhsBroadcastStamp}</span>
+            </div>
             <div className="flex items-center justify-center gap-2">
               {extracted ? (
                 <Sparkles
@@ -846,6 +898,70 @@ export const RunEndModal: React.FC<{
               </div>
             )}
           </div>
+
+          {/* REWARDED AD ACTIONS & YOUTUBE MUSIC STREAM LINK */}
+          {(() => {
+            const ytMusicUrl = track.dspLinks?.youtubeMusicUrl?.trim() ?? '';
+            const showYtMusic =
+              RELEASE_FLAGS.YOUTUBE_MUSIC_LINKS_ENABLED && ytMusicUrl.length > 0;
+            const showRevive = !extracted && canRewardedRevive && Boolean(onRewardedRevive);
+            const showBoost = canRewardedBoost && !rewardedBoostApplied && Boolean(onRewardedBoost);
+            if (!showRevive && !showBoost && !rewardedBoostApplied && !showYtMusic) return null;
+            return (
+              <div className="flex shrink-0 flex-col gap-1.5">
+                {showRevive && onRewardedRevive && (
+                  <button
+                    type="button"
+                    onClick={onRewardedRevive}
+                    className="stone-button-crimson flex min-h-[46px] w-full items-center justify-center gap-2 px-3 text-xs font-extrabold tracking-wide text-white cursor-pointer sm:text-sm"
+                  >
+                    <HeartPulse className="h-4 w-4 shrink-0 text-[#FECDD3]" />
+                    <span>1× EMERGENCY REVIVE</span>
+                    {!RELEASE_FLAGS.ADS_LIVE_MODE && (
+                      <span className="rounded bg-black/35 px-1.5 py-0.5 font-mono-num text-[9px] font-extrabold text-[#BBF7D0]">
+                        [PLAYTEST FREE]
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                {showBoost && onRewardedBoost && (
+                  <button
+                    type="button"
+                    onClick={onRewardedBoost}
+                    className="stone-button-acid flex min-h-[42px] w-full items-center justify-center gap-2 px-3 text-xs font-extrabold tracking-wide text-white cursor-pointer"
+                  >
+                    <Zap className="h-4 w-4 shrink-0 text-[#FEF08A]" />
+                    <span>+35% REWARD BOOST</span>
+                    {!RELEASE_FLAGS.ADS_LIVE_MODE && (
+                      <span className="rounded bg-black/35 px-1.5 py-0.5 font-mono-num text-[9px] font-extrabold text-[#BBF7D0]">
+                        [PLAYTEST FREE]
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                {rewardedBoostApplied && (
+                  <div className="flex items-center justify-center gap-1.5 rounded-xl border border-[#4ADE80]/30 bg-[#0F241A]/90 px-3 py-1.5 font-mono-num text-[11px] font-extrabold text-[#4ADE80]">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>+35% REWARD BOOST APPLIED</span>
+                  </div>
+                )}
+
+                {showYtMusic && (
+                  <button
+                    type="button"
+                    onClick={() => window.open(ytMusicUrl, '_blank', 'noopener,noreferrer')}
+                    className="stone-button flex min-h-[38px] w-full items-center justify-center gap-1.5 px-3 font-mono-num text-[11px] font-extrabold text-[#FDA4AF] cursor-pointer"
+                  >
+                    <Music2 className="h-3.5 w-3.5 shrink-0 text-[#F43F5E]" />
+                    <span>STREAM TRACK ON YOUTUBE MUSIC</span>
+                    <ExternalLink className="h-3 w-3 shrink-0 opacity-80" />
+                  </button>
+                )}
+              </div>
+            );
+          })()}
 
           <div className="grid shrink-0 grid-cols-2 gap-2.5">
             <button

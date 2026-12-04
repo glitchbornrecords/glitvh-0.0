@@ -4,16 +4,29 @@ import {
   HudSnapshot,
   MAX_SYNERGIES_PER_SKILL,
   TrackLevelDef,
+  VhsFxMode,
 } from '../data/types';
 import { ACTIVE_BOOSTS, CORE_SKILLS } from '../data/skills';
 import { useGothicUnitThumb } from '../engine/GothicUnitSprites';
 import { GothicEmblem } from './GothicEmblem';
 import { SkillSpriteIcon } from './SkillSpriteIcon';
 import { ActiveBoostIcon } from './ActiveBoostIcon';
+import comicTutMoveUrl from '../assets/images/comic_tut_move_1796334958467.jpg';
+import comicTutCombatUrl from '../assets/images/comic_tut_combat_1796334959807.jpg';
+import comicTutBoostUrl from '../assets/images/comic_tut_boost_1796334962546.jpg';
+import comicTutWakeupUrl from '../assets/images/comic_tut_wakeup_1796334965634.jpg';
+
+const TRAINING_COMIC_PANELS: Record<'move' | 'combat_mp' | 'boost_beat' | 'extract', string> = {
+  move: comicTutMoveUrl,
+  combat_mp: comicTutCombatUrl,
+  boost_beat: comicTutBoostUrl,
+  extract: comicTutWakeupUrl,
+};
 
 interface GameHudProps {
   hud: HudSnapshot;
   track: TrackLevelDef;
+  vhsFxMode?: VhsFxMode;
   onTriggerBoost: () => void;
   onOpenBackpack: () => void;
   onOpenTotals: () => void;
@@ -27,14 +40,23 @@ function formatClock(sec: number): string {
   return `${m}:${r.toString().padStart(2, '0')}`;
 }
 
+function formatVhsTimecode(sec: number): string {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m.toString().padStart(2, '0')}:${r.toString().padStart(2, '0')}`;
+}
+
 /**
  * PANEL 1 CORE HUD + PANEL 16 SEPIA-STONE MINIMAP (Android Portrait & Landscape)
  * - Octagonal hero crest, beveled HP/MP/XP blades, up to 5 active skill slots with live X/10 synergy counts
  * - 50% Phase-2 Overdrive Boss HP bar, >= 44px Android thumb ergonomics, <= 15% HUD footprint, zero backdrop-blur
+ * - Diegetic Beat-Ring pulse around Active Boost + Minimal Crisp VHS Broadcast OSD
  */
 export const GameHud: React.FC<GameHudProps> = ({
   hud,
   track,
+  vhsFxMode = 'full',
   onTriggerBoost,
   onOpenBackpack,
   onOpenTotals,
@@ -50,14 +72,30 @@ export const GameHud: React.FC<GameHudProps> = ({
     Math.min(100, (hud.boostCooldown / Math.max(0.1, hud.boostCooldownMax)) * 100),
   );
   const canCastBoost = hud.boostCooldown <= 0.05 && hud.mp >= hud.boostMpCost;
+  const beatPulse = Math.max(0, Math.min(1, hud.beatPulse ?? 0));
+  const onBeatWindow = Boolean(hud.onBeatWindow);
+  const vhsBurstActive = (hud.vhsBurstIntensity ?? 0) > 0.35 && vhsFxMode !== 'off';
+  const channelLabel = hud.channelLabel ?? track.channelLabel ?? 'CH-01';
+  const tapeCode = hud.tapeCode ?? track.tapeCode ?? 'TAPE 01';
 
   const mapExtent = Math.ceil(hud.minimap.arenaRadius + 3);
   const boundaryPolyline = hud.minimap.boundaryPoints
     .map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
     .join(' ');
 
+  const beatRingScale = 1 + beatPulse * (onBeatWindow ? 0.14 : 0.075);
+  const beatRingOpacity = canCastBoost
+    ? onBeatWindow
+      ? Math.min(1, 0.72 + beatPulse * 0.28)
+      : 0.22 + beatPulse * 0.42
+    : 0.1 + beatPulse * 0.18;
+
   return (
-    <div className="pointer-events-none fixed inset-0 z-20 select-none overflow-hidden">
+    <div
+      className={`pointer-events-none fixed inset-0 z-20 select-none overflow-hidden${
+        vhsBurstActive ? ' vhs-rgb-burst' : ''
+      }`}
+    >
       {/* TOP BAR ROW */}
       <div className="pt-safe flex items-start justify-between gap-2 px-2.5 pb-1 pt-2 sm:px-4 sm:pt-3">
         {/* TOP-LEFT: Panel 1 Core HUD Crest + HP/MP Blades + 5 Active Skill Slots */}
@@ -170,8 +208,17 @@ export const GameHud: React.FC<GameHudProps> = ({
           </div>
         </div>
 
-        {/* TOP-RIGHT: Circular Gothic Astrolabe Fog Minimap Bezel */}
+        {/* TOP-RIGHT: Crisp Inked Tape Stamp + Circular Gothic Astrolabe Fog Minimap Bezel */}
         <div className="flex flex-col items-end gap-1.5">
+          {vhsFxMode !== 'off' && (
+            <div className="ink-panel flex items-center gap-1.5 px-2 py-0.5 font-mono-num text-[10px] font-bold leading-tight text-[#EFE6F9]">
+              <span className="text-[#C084FC]">{tapeCode}</span>
+              <span className="text-white/30">·</span>
+              <span className="text-[#FAF4EA]">{formatVhsTimecode(hud.songTime)}</span>
+              <span className="hidden text-white/30 sm:inline">·</span>
+              <span className="hidden text-[#B8AAD0] sm:inline">{channelLabel}</span>
+            </div>
+          )}
           <div className="gothic-minimap-bezel h-[82px] w-[82px] overflow-hidden p-1">
             <svg
               viewBox={`${-mapExtent} ${-mapExtent} ${mapExtent * 2} ${mapExtent * 2}`}
@@ -216,6 +263,64 @@ export const GameHud: React.FC<GameHudProps> = ({
                   fill={cell.visible ? 'rgba(154, 126, 98, 0.72)' : 'rgba(84, 68, 54, 0.52)'}
                 />
               ))}
+
+              {hud.minimap.rivers?.map((poly, idx) => (
+                <polygon
+                  key={`rv_${idx}`}
+                  points={poly.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
+                  fill="#0B1B36"
+                  stroke="#1E3A5F"
+                  strokeWidth="0.6"
+                />
+              ))}
+
+              {hud.minimap.bridges?.map((poly, idx) => (
+                <polygon
+                  key={`br_${idx}`}
+                  points={poly.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')}
+                  fill="#57536E"
+                  stroke="#A59EC4"
+                  strokeWidth="0.5"
+                />
+              ))}
+
+              {hud.minimap.obstacles?.map((ob, idx) =>
+                ob.radius ? (
+                  <circle
+                    key={`ob_${idx}`}
+                    cx={ob.x}
+                    cy={ob.y}
+                    r={ob.radius}
+                    fill={ob.role === 'pit' ? '#071426' : '#1E2433'}
+                    stroke="#475569"
+                    strokeWidth="0.45"
+                  />
+                ) : (
+                  <rect
+                    key={`ob_${idx}`}
+                    x={ob.x - ob.halfW}
+                    y={ob.y - ob.halfH}
+                    width={ob.halfW * 2}
+                    height={ob.halfH * 2}
+                    transform={
+                      ob.angleRad
+                        ? `rotate(${((ob.angleRad * 180) / Math.PI).toFixed(1)} ${ob.x} ${ob.y})`
+                        : undefined
+                    }
+                    fill={
+                      ob.role === 'pit'
+                        ? '#09182D'
+                        : ob.role === 'desk'
+                          ? '#4D3A2D'
+                          : ob.role === 'stretcher'
+                            ? '#475569'
+                            : '#262F42'
+                    }
+                    stroke={ob.role === 'pit' ? '#38BDF8' : '#0A0D14'}
+                    strokeWidth="0.45"
+                  />
+                ),
+              )}
 
               <circle
                 cx={hud.minimap.playerX}
@@ -296,32 +401,32 @@ export const GameHud: React.FC<GameHudProps> = ({
         </div>
       </div>
 
-      {/* PORTRAIT-FIRST SLIM TRACK TIMELINE & 50%-NOTCH BOSS BAR */}
-      <div className="px-2.5">
-        <div className="stone-card px-2.5 py-1">
+      {/* CENTERED INKED TRACK TIMELINE & 50%-NOTCH BOSS BAR */}
+      <div className="mx-auto w-full max-w-md px-2.5 sm:px-4">
+        <div className="ink-panel px-3 py-1.5">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="font-glitch text-xs text-[#F5ECFF]">
+            <span className="font-glitch text-xs text-[#FAF4EA]">
               {track.displayName}
               {hud.loopNumber > 1 ? ` · Encore ${hud.loopNumber}` : ''}
             </span>
-            <span className="font-mono-num text-[10px] font-semibold text-[#D6CEEA]">
+            <span className="font-mono-num text-[10px] font-bold text-[#D6CEEA]">
               {hud.bossLockActive
                 ? 'Boss Lock'
                 : `${formatClock(hud.songTime)} / ${formatClock(hud.songDuration)}`}{' '}
               · {hud.kills} K
             </span>
           </div>
-          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[#07060C]">
+          <div className="mt-1 h-2 w-full overflow-hidden border border-[#09090D] bg-[#07060C]">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#8B5CF6] via-[#C084FC] to-[#38BDF8]"
+              className="h-full bg-gradient-to-r from-[#8B5CF6] via-[#C084FC] to-[#38BDF8]"
               style={{ width: `${Math.round(hud.songProgress * 100)}%` }}
             />
           </div>
         </div>
         {hud.activeBoss && (
           <div
-            className="stone-panel mt-1.5 px-2.5 py-1.5"
-            style={{ boxShadow: '0 0 22px rgba(225, 29, 72, 0.24)' }}
+            className="ink-panel mt-1.5 px-3 py-1.5"
+            style={{ boxShadow: '4px 4px 0 #09090D, 0 0 22px rgba(225, 29, 72, 0.3)' }}
           >
             <div className="mb-1 flex justify-between text-[11px] font-bold text-[#FDA4AF]">
               <span className="font-glitch text-xs">{hud.activeBoss.name}</span>
@@ -329,9 +434,9 @@ export const GameHud: React.FC<GameHudProps> = ({
                 {hud.activeBoss.hp}/{hud.activeBoss.maxHp}
               </span>
             </div>
-            <div className="relative h-2 w-full overflow-hidden rounded-full bg-[#10060B]">
+            <div className="relative h-2.5 w-full overflow-hidden border border-[#09090D] bg-[#10060B]">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#881337] via-[#E11D48] to-[#FF4D94]"
+                className="h-full bg-gradient-to-r from-[#881337] via-[#E11D48] to-[#FF4D94]"
                 style={{
                   width: `${Math.max(0, Math.min(100, (hud.activeBoss.hp / Math.max(1, hud.activeBoss.maxHp)) * 100))}%`,
                 }}
@@ -400,24 +505,92 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
           </div>
         )}
+        {hud.isTrainingRun && hud.trainingPromptTitle && hud.trainingPromptBody && (
+          <div className="pointer-events-none mt-2 flex justify-center px-2">
+            <div
+              className="relative flex w-full max-w-[430px] items-stretch gap-2 border-[3px] border-[#09090D] bg-[#161024] p-1.5 text-left"
+              style={{
+                boxShadow: '5px 5px 0 #09090D, 0 0 24px rgba(179, 71, 255, 0.34)',
+                backgroundImage:
+                  'radial-gradient(rgba(179, 71, 255, 0.16) 1px, transparent 1px)',
+                backgroundSize: '6px 6px',
+              }}
+              role="status"
+              aria-live="polite"
+            >
+              {/* Left Hand-Inked Comic Art Panel Cell */}
+              <div className="relative w-[108px] shrink-0 overflow-hidden border-[2.5px] border-[#09090D] bg-[#0A0812] sm:w-[126px]">
+                <img
+                  src={TRAINING_COMIC_PANELS[hud.trainingStepId ?? 'move']}
+                  alt={hud.trainingPromptTitle}
+                  referrerPolicy="no-referrer"
+                  className="h-full w-full object-cover object-center contrast-110"
+                />
+                {/* Ink halftone corner shadow & Lilbot narrator tag */}
+                <div
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    boxShadow: 'inset 0 0 0 1px rgba(246, 239, 224, 0.16), inset 0 -18px 18px rgba(9, 9, 13, 0.72)',
+                  }}
+                  aria-hidden="true"
+                />
+                <div className="absolute bottom-1 left-1 border-[1.5px] border-[#09090D] bg-[#22E5FF] px-1 py-[1px] font-display text-[8px] font-black uppercase tracking-wider text-[#09090D] shadow-[2px_2px_0_#09090D]">
+                  LILBOT
+                </div>
+              </div>
+
+              {/* Right Graphic-Novel Narrator Caption + Inked Speech Balloon */}
+              <div className="relative flex min-w-0 flex-1 flex-col justify-between gap-1.5 py-0.5 pr-0.5">
+                {/* Yellow Comic Narrator Caption Box */}
+                <div className="inline-flex w-fit max-w-full -rotate-[0.8deg] items-center border-[2px] border-[#09090D] bg-[#FDE047] px-2 py-0.5 shadow-[2.5px_2.5px_0_#09090D]">
+                  <span className="truncate font-display text-[10px] font-black uppercase tracking-wider text-[#09090D] sm:text-[11px]">
+                    {hud.trainingPromptTitle}
+                  </span>
+                </div>
+
+                {/* Warm Aged-Newsprint Speech Balloon with Real Curved Comic Tail */}
+                <div className="relative rounded-md border-[2px] border-[#09090D] bg-[#F5EEDB] px-2.5 py-1.5 shadow-[3px_3px_0_#09090D]">
+                  {/* Hand-inked curved comic tail pointing left toward Lilbot */}
+                  <svg
+                    viewBox="0 0 14 14"
+                    className="pointer-events-none absolute -left-[12px] top-2.5 h-3.5 w-3.5"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M14 2 L1 7 L14 12 Z"
+                      fill="#F5EEDB"
+                      stroke="#09090D"
+                      strokeWidth="2.4"
+                      strokeLinejoin="round"
+                    />
+                    <rect x="11.5" y="2.8" width="3" height="8.4" fill="#F5EEDB" />
+                  </svg>
+                  <p className="text-[11px] font-extrabold leading-snug text-[#0F0C18] sm:text-[11.5px]">
+                    {hud.trainingPromptBody}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Thumbstick is rendered via GPU-composited zero-render layer in App.tsx */}
 
       {/* BOTTOM CRAWLER BAR */}
-      <div className="pb-safe fixed bottom-0 left-0 right-0 flex items-end justify-between gap-2 px-2.5 pb-2.5 pt-1 sm:px-4 sm:pb-4">
-        <div className="stone-card w-36 px-2.5 py-1.5 sm:w-60">
+      <div className="pb-safe fixed bottom-0 left-0 right-0 flex items-end justify-between gap-2 px-2.5 pb-2.5 pt-1 sm:px-5 sm:pb-4">
+        <div className="ink-panel w-36 px-3 py-2 sm:w-64">
           <div className="mb-1 flex items-center justify-between font-mono-num text-[10px]">
-            <span className="font-bold text-[#E9D5FF]">
+            <span className="font-bold text-[#FAF4EA]">
               LV {hud.level} · {hud.activeSkills.length}/{hud.maxSkills} SKILLS
             </span>
-            <span className="hidden text-[#A39AB8] sm:inline">
+            <span className="hidden text-[#B8AAD0] sm:inline">
               {hud.xp}/{hud.xpToNext} XP
             </span>
           </div>
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#07060C]">
+          <div className="h-2 w-full overflow-hidden border border-[#09090D] bg-[#07060C]">
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#8B5CF6] via-[#C084FC] to-[#38BDF8]"
+              className="h-full bg-gradient-to-r from-[#8B5CF6] via-[#C084FC] to-[#38BDF8]"
               style={{ width: `${xpPct}%` }}
             />
           </div>
@@ -456,43 +629,78 @@ export const GameHud: React.FC<GameHudProps> = ({
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={onTriggerBoost}
-            disabled={!canCastBoost}
-            className="relative flex h-[74px] w-[74px] flex-col items-center justify-center overflow-hidden rounded-full transition-transform active:scale-95 disabled:opacity-75 cursor-pointer"
-            style={{
-              background: canCastBoost
-                ? `radial-gradient(circle at 38% 32%, ${boostMeta.color}66, #131020 76%)`
-                : 'radial-gradient(circle, #141122 0%, #0B0914 82%)',
-              boxShadow: canCastBoost
-                ? `0 0 26px ${boostMeta.color}55, inset 0 0 14px ${boostMeta.color}38`
-                : '0 8px 20px rgba(0,0,0,0.65), inset 0 0 12px rgba(255,255,255,0.06)',
-            }}
-          >
-            <ActiveBoostIcon
-              kind={boostMeta.kind}
-              size={46}
-              active={canCastBoost}
-              dimmed={!canCastBoost}
+          <div className="relative flex items-center justify-center">
+            {/* Diegetic Beat-Ring Pulse around Active Boost (brightens smoothly during ±0.14s On-Beat +25% window) */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-1.5 rounded-full transition-colors duration-75 will-change-transform"
+              style={{
+                transform: `scale(${beatRingScale.toFixed(3)})`,
+                opacity: Number(beatRingOpacity.toFixed(3)),
+                border:
+                  onBeatWindow && canCastBoost
+                    ? '2px solid rgba(254, 240, 138, 0.95)'
+                    : `1.5px solid ${boostMeta.color}${canCastBoost ? 'CC' : '55'}`,
+                boxShadow:
+                  onBeatWindow && canCastBoost
+                    ? `0 0 18px rgba(254, 240, 138, 0.72), 0 0 28px ${boostMeta.color}88`
+                    : canCastBoost
+                      ? `0 0 ${Math.round(8 + beatPulse * 10)}px ${boostMeta.color}66`
+                      : 'none',
+              }}
             />
-            <span className="mt-0.5 font-mono-num text-[10px] font-extrabold text-white drop-shadow">
-              {hud.boostCooldown > 0.05
-                ? `${hud.boostCooldown.toFixed(1)}s`
-                : `${hud.boostMpCost} MP`}
-            </span>
-
-            {hud.boostCooldown > 0.05 && (
-              <div
-                className="pointer-events-none absolute bottom-0 left-0 right-0 bg-[#050408]/75"
-                style={{ height: `${cdPct}%` }}
+            {onBeatWindow && canCastBoost && (
+              <span
+                aria-hidden="true"
+                className="vhs-osd-font pointer-events-none absolute -top-4 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-[#090712]/90 px-1 py-0.5 text-[8px] font-extrabold text-[#FEF08A] shadow-[0_0_10px_rgba(254,240,138,0.45)]"
+              >
+                BEAT +25%
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={onTriggerBoost}
+              disabled={!canCastBoost}
+              className="relative flex h-[74px] w-[74px] flex-col items-center justify-center overflow-hidden rounded-full transition-transform active:scale-95 disabled:opacity-75 cursor-pointer"
+              style={{
+                background: canCastBoost
+                  ? `radial-gradient(circle at 38% 32%, ${boostMeta.color}66, #131020 76%)`
+                  : 'radial-gradient(circle, #141122 0%, #0B0914 82%)',
+                boxShadow: canCastBoost
+                  ? onBeatWindow
+                    ? `0 0 30px rgba(254, 240, 138, 0.48), 0 0 26px ${boostMeta.color}66, inset 0 0 16px rgba(254, 240, 138, 0.34)`
+                    : `0 0 26px ${boostMeta.color}55, inset 0 0 14px ${boostMeta.color}38`
+                  : '0 8px 20px rgba(0,0,0,0.65), inset 0 0 12px rgba(255,255,255,0.06)',
+              }}
+            >
+              <ActiveBoostIcon
+                kind={boostMeta.kind}
+                size={46}
+                active={canCastBoost}
+                dimmed={!canCastBoost}
               />
-            )}
+              <span className="mt-0.5 font-mono-num text-[10px] font-extrabold text-white drop-shadow">
+                {hud.boostCooldown > 0.05
+                  ? `${hud.boostCooldown.toFixed(1)}s`
+                  : `${hud.boostMpCost} MP`}
+              </span>
 
-            {canCastBoost && (
-              <Zap className="pointer-events-none absolute right-1.5 top-1.5 h-3.5 w-3.5 text-[#FEF08A]" />
-            )}
-          </button>
+              {hud.boostCooldown > 0.05 && (
+                <div
+                  className="pointer-events-none absolute bottom-0 left-0 right-0 bg-[#050408]/75"
+                  style={{ height: `${cdPct}%` }}
+                />
+              )}
+
+              {canCastBoost && (
+                <Zap
+                  className={`pointer-events-none absolute right-1.5 top-1.5 h-3.5 w-3.5 transition-transform duration-75 ${
+                    onBeatWindow ? 'scale-115 text-[#FEF08A]' : 'text-[#FEF08A]/85'
+                  }`}
+                />
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>
