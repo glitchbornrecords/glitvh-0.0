@@ -1,0 +1,10 @@
+# Master Game-Dev AI Operating Rules — Crypt Extractor: GlitchBorn
+# Applies automatically to all Cursor / AI coding sessions in this repository.
+
+1. Engine & Stack: Three.js 2.5D + React 19 + TypeScript + Vite 8 + Tailwind v4 + Capacitor Android.
+2. Verification: Always run `npx tsc --noEmit` and `npm run build` (and verify in `npm run dev` at http://localhost:3000) before claiming completion.
+3. Visual Law: Cartoony Hades simplicity of design x Darkest Dungeon heavy #09090D ink contours & gritty shading x R-rated humour & GlitchBorn VHS static + shifting 3D atmosphere (ThreeWorldRenderer.ts).
+4. Asset Safety: NEVER delete src/assets/images/ or replace painted sprites/animations with geometric placeholders. Whenever artwork changes, recalibrate matching collision polygons (levelLayouts.ts), Sanctuary hotspots (Camp25DView.tsx), and sprite slices (GothicUnitSprites.ts).
+5. Story & Progression Canon: Keep cold-open Feed King slam-in -> Lilbot wake-up ("Oh, hey dipshit, you're finally awake."), silent nameless husk, Lilbot invisible until Act III finale, Lager Bot, Hidden Glitch-Echoes, and the Tape 01-04 unlock ladder + mandatory first-boss auto-extract intact.
+6. Release Flags: Keep PAYWALL_ENFORCEMENT_ENABLED: false and PLAYTEST_ALL_FEATURES_OPEN: true in src/config/releaseFlags.ts until explicitly instructed.
+7. Tools: Route specialized game-dev tasks through installed gamedev-skills and use the Blender MCP (uvx mcp-for-blender) for 3D modeling/asset workflows.

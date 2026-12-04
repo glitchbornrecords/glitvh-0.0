@@ -25,6 +25,70 @@ import {
   RiverZoneSpec,
 } from '../data/levelLayouts';
 import { ISO_PITCH } from './PaintedArenaRenderer';
+import t1TerrainSheetUrl from '../assets/images/t1_feed_king_terrain_v2_1796348279583.jpg';
+
+let t1TerrainImg: HTMLImageElement | null = null;
+let t1TerrainLoaded = false;
+const t1TerrainListeners: Array<(img: HTMLImageElement) => void> = [];
+
+function withT1TerrainSheet(cb: (img: HTMLImageElement) => void): void {
+  if (typeof Image === 'undefined') return;
+  if (t1TerrainImg && t1TerrainLoaded && t1TerrainImg.naturalWidth > 0) {
+    cb(t1TerrainImg);
+    return;
+  }
+  t1TerrainListeners.push(cb);
+  if (!t1TerrainImg) {
+    const img = new Image();
+    t1TerrainImg = img;
+    img.onload = () => {
+      t1TerrainLoaded = true;
+      const pending = t1TerrainListeners.splice(0, t1TerrainListeners.length);
+      for (const fn of pending) fn(img);
+    };
+    img.onerror = () => {
+      t1TerrainListeners.length = 0;
+    };
+    img.src = t1TerrainSheetUrl;
+  }
+}
+
+function paintTerrainQuad(
+  img: HTMLImageElement,
+  quad: 0 | 1 | 2 | 3,
+  ctx: CanvasRenderingContext2D,
+  size: number,
+  padFrac = 0.014,
+): void {
+  const hw = img.naturalWidth * 0.5;
+  const hh = img.naturalHeight * 0.5;
+  const px = hw * padFrac;
+  const py = hh * padFrac;
+  const sx = (quad % 2 === 1 ? hw : 0) + px;
+  const sy = (quad >= 2 ? hh : 0) + py;
+  ctx.drawImage(img, sx, sy, hw - px * 2, hh - py * 2, 0, 0, size, size);
+}
+
+function bakeBumpFromDiffuse(diffCanvas: HTMLCanvasElement, bumpCanvas: HTMLCanvasElement): void {
+  const w = diffCanvas.width;
+  const h = diffCanvas.height;
+  const dctx = diffCanvas.getContext('2d', { willReadFrequently: true });
+  const bctx = bumpCanvas.getContext('2d');
+  if (!dctx || !bctx) return;
+  const src = dctx.getImageData(0, 0, w, h);
+  const dst = bctx.createImageData(w, h);
+  const sd = src.data;
+  const dd = dst.data;
+  for (let i = 0; i < sd.length; i += 4) {
+    const lum = sd[i] * 0.299 + sd[i + 1] * 0.587 + sd[i + 2] * 0.114;
+    const boosted = Math.max(0, Math.min(255, Math.round((lum - 48) * 1.85 + 90)));
+    dd[i] = boosted;
+    dd[i + 1] = boosted;
+    dd[i + 2] = boosted;
+    dd[i + 3] = 255;
+  }
+  bctx.putImageData(dst, 0, 0);
+}
 
 interface AnimatedMeshHook {
   update: (
@@ -489,6 +553,7 @@ export class ThreeWorldRenderer {
   private disposableTextures: THREE.Texture[] = [];
   private disposableGeoms: THREE.BufferGeometry[] = [];
   private disposableMats: THREE.Material[] = [];
+  private worldGeneration = 0;
   private ready = false;
   private lastW = 0;
   private lastH = 0;
@@ -568,6 +633,7 @@ export class ThreeWorldRenderer {
   }
 
   private clearWorld(): void {
+    this.worldGeneration += 1;
     while (this.worldGroup.children.length > 0) {
       this.worldGroup.remove(this.worldGroup.children[0]);
     }
@@ -648,21 +714,64 @@ export class ThreeWorldRenderer {
     this.worldGroup.add(abyssMesh);
 
     // 3. SCULPTED BEVELED 3D TERRAIN ISLAND (built 1:1 from layout.boundaryPolygon!)
+    const gen = this.worldGeneration;
+    const isTape01 = trackId === 'track_01_feed_king';
     const { map, bumpMap } = createProceduralSurfaceTextures(palette, this.maxAnisotropy);
     this.trackTex(map);
     this.trackTex(bumpMap);
+
+    let cliffTex: THREE.CanvasTexture | null = null;
+    if (isTape01) {
+      // Upgrade Tape 01 floor to 512x512 hand-inked mossy obsidian flagstones (Quadrant 0 TL)
+      map.repeat.set(0.068, 0.068);
+      bumpMap.repeat.set(0.068, 0.068);
+
+      const cliffCanvas = document.createElement('canvas');
+      cliffCanvas.width = 512;
+      cliffCanvas.height = 512;
+      const cctx = cliffCanvas.getContext('2d')!;
+      cctx.fillStyle = '#242a3a';
+      cctx.fillRect(0, 0, 512, 512);
+      cliffTex = this.trackTex(new THREE.CanvasTexture(cliffCanvas));
+      cliffTex.wrapS = THREE.RepeatWrapping;
+      cliffTex.wrapT = THREE.RepeatWrapping;
+      cliffTex.repeat.set(0.11, 0.11);
+      cliffTex.colorSpace = THREE.SRGBColorSpace;
+      cliffTex.anisotropy = Math.min(8, this.maxAnisotropy);
+
+      const localCliffTex = cliffTex;
+      withT1TerrainSheet((img) => {
+        if (this.worldGeneration !== gen) return;
+        const diffCanvas = map.image as HTMLCanvasElement;
+        const bumpCanvas = bumpMap.image as HTMLCanvasElement;
+        diffCanvas.width = 512;
+        diffCanvas.height = 512;
+        bumpCanvas.width = 512;
+        bumpCanvas.height = 512;
+        const dctx = diffCanvas.getContext('2d');
+        if (dctx) {
+          paintTerrainQuad(img, 0, dctx, 512, 0.015);
+          bakeBumpFromDiffuse(diffCanvas, bumpCanvas);
+          map.needsUpdate = true;
+          bumpMap.needsUpdate = true;
+        }
+        paintTerrainQuad(img, 2, cctx, 512, 0.015);
+        localCliffTex.needsUpdate = true;
+      });
+    }
 
     const floorMat = this.trackMat(
       new THREE.MeshToonMaterial({
         map,
         bumpMap,
-        bumpScale: 0.28,
+        bumpScale: isTape01 ? 0.34 : 0.28,
         gradientMap: toonGrad,
       }),
     );
     const cliffMat = this.trackMat(
       new THREE.MeshToonMaterial({
-        color: palette.cliffHex,
+        color: isTape01 ? 0xd2d8ec : palette.cliffHex,
+        map: cliffTex ?? undefined,
         gradientMap: toonGrad,
         polygonOffset: true,
         polygonOffsetFactor: 1,
@@ -717,7 +826,8 @@ export class ThreeWorldRenderer {
     // Shared toon materials with polygonOffset so #09090D comic edge outlines never z-fight
     const wallMat = this.trackMat(
       new THREE.MeshToonMaterial({
-        color: palette.wallHex,
+        color: isTape01 ? 0xe0e6f8 : palette.wallHex,
+        map: cliffTex ?? undefined,
         bumpMap,
         bumpScale: 0.22,
         gradientMap: toonGrad,
@@ -774,7 +884,7 @@ export class ThreeWorldRenderer {
 
     // 4. RIVERS & ARCHED STONE BRIDGES (e.g. Tape 01 Black-Water Causeway)
     for (const river of layout.riverZones) {
-      this.buildRiverZone3D(river, darkIronMat);
+      this.buildRiverZone3D(river, darkIronMat, isTape01, gen);
     }
     for (const bridge of layout.bridgeSpans) {
       this.buildArchedBridge3D(bridge, wallMat, trimMat, darkIronMat, toonGrad);
@@ -920,7 +1030,12 @@ export class ThreeWorldRenderer {
     });
   }
 
-  private buildRiverZone3D(river: RiverZoneSpec, curbMat: THREE.Material): void {
+  private buildRiverZone3D(
+    river: RiverZoneSpec,
+    curbMat: THREE.Material,
+    isTape01 = false,
+    gen = 0,
+  ): void {
     if (river.polygon.length < 3) return;
     const shape = new THREE.Shape();
     shape.moveTo(river.polygon[0].x, -river.polygon[0].y);
@@ -930,6 +1045,21 @@ export class ThreeWorldRenderer {
     shape.closePath();
 
     const riverTex = this.trackTex(createRiverTexture());
+    if (isTape01) {
+      riverTex.repeat.set(0.072, 0.072);
+      riverTex.anisotropy = Math.min(8, this.maxAnisotropy);
+      withT1TerrainSheet((img) => {
+        if (this.worldGeneration !== gen) return;
+        const rCanvas = riverTex.image as HTMLCanvasElement;
+        rCanvas.width = 512;
+        rCanvas.height = 512;
+        const rctx = rCanvas.getContext('2d');
+        if (rctx) {
+          paintTerrainQuad(img, 1, rctx, 512, 0.015);
+          riverTex.needsUpdate = true;
+        }
+      });
+    }
     const riverMat = this.trackMat(
       new THREE.MeshBasicMaterial({
         map: riverTex,
@@ -2147,6 +2277,48 @@ export class ThreeWorldRenderer {
     this.worldGroup.add(centerRing);
 
     if (trackId === 'track_01_feed_king') {
+      // Feathered Hand-Inked Arcane Courtyard Medallion (Quadrant 3 BR) blended seamlessly into the central flagstones
+      const gen = this.worldGeneration;
+      const medCanvas = document.createElement('canvas');
+      medCanvas.width = 512;
+      medCanvas.height = 512;
+      const medTex = this.trackTex(new THREE.CanvasTexture(medCanvas));
+      medTex.colorSpace = THREE.SRGBColorSpace;
+      medTex.anisotropy = Math.min(8, this.maxAnisotropy);
+
+      withT1TerrainSheet((img) => {
+        if (this.worldGeneration !== gen) return;
+        const mctx = medCanvas.getContext('2d');
+        if (!mctx) return;
+        mctx.clearRect(0, 0, 512, 512);
+        paintTerrainQuad(img, 3, mctx, 512, 0.015);
+        mctx.globalCompositeOperation = 'destination-in';
+        const rad = mctx.createRadialGradient(256, 256, 128, 256, 256, 254);
+        rad.addColorStop(0, 'rgba(255,255,255,0.92)');
+        rad.addColorStop(0.68, 'rgba(255,255,255,0.72)');
+        rad.addColorStop(1, 'rgba(255,255,255,0)');
+        mctx.fillStyle = rad;
+        mctx.fillRect(0, 0, 512, 512);
+        mctx.globalCompositeOperation = 'source-over';
+        medTex.needsUpdate = true;
+      });
+
+      const medMat = this.trackMat(
+        new THREE.MeshBasicMaterial({
+          map: medTex,
+          transparent: true,
+          opacity: 0.9,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -3,
+          polygonOffsetUnits: -3,
+        }),
+      );
+      const medMesh = new THREE.Mesh(this.trackGeom(new THREE.CircleGeometry(10.6, 36)), medMat);
+      medMesh.rotation.x = -Math.PI * 0.5;
+      medMesh.position.set(0, 0.045, 0.5);
+      this.worldGroup.add(medMesh);
+
       // Towering Inked 3D CRT Monitor Monoliths rising out of the outer chasm!
       const crtSpots: Array<[number, number, number]> = [
         [-45, -23, 0.4],

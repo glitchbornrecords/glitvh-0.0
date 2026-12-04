@@ -55,7 +55,7 @@ import { GothicItemIcon } from './GothicItemIcon';
 import { GothicFiligreeFrame } from './GothicFiligreeFrame';
 import { RecipeBlueprintDetails } from './RecipeBlueprintDetails';
 
-import leatherSatchelBgUrl from '../assets/images/diegetic_leather_satchel_1796033330087.jpg';
+import leatherSatchelBgUrl from '../assets/images/diegetic_open_satchel_1796348268832.jpg';
 
 interface BackpackModalProps {
   mode: 'hub' | 'run';
@@ -1102,14 +1102,24 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
 
   const content = (
     <div className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
-      {/* Subtle Painted Leather Satchel Backdrop */}
-      <img
-        src={leatherSatchelBgUrl}
-        alt=""
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 h-full w-full rounded-xl object-cover opacity-15"
-        referrerPolicy="no-referrer"
-      />
+      {/* Diegetic Opened Gothic Leather Satchel Interior Backdrop */}
+      <div className="pointer-events-none absolute inset-0 overflow-hidden">
+        <img
+          src={leatherSatchelBgUrl}
+          alt=""
+          aria-hidden="true"
+          className="h-full w-full object-cover object-center opacity-92"
+          referrerPolicy="no-referrer"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse at 50% 44%, rgba(12, 8, 18, 0.34) 0%, rgba(9, 6, 15, 0.56) 62%, rgba(6, 4, 11, 0.84) 100%)',
+          }}
+        />
+      </div>
 
       {/* Brief Auto-Synergy Toast Banner */}
       {autoSynergyToast && (
@@ -1279,9 +1289,15 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({
 
       {/* MAIN PORTRAIT WORKSPACE: Grid at Top + Stash & Inspector Directly Below */}
       <div className="relative z-10 flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
-        {/* TOP: SATCHEL GRID BOARD + COMPACT SELECTED BAR */}
-        <div className="flex shrink-0 flex-col items-center justify-center gap-1.5">
-          <div className="satchel-frame relative p-2.5">
+        {/* TOP: SATCHEL GRID BOARD STITCHED INSIDE THE OPEN BAG */}
+        <div className="flex shrink-0 flex-col items-center justify-center gap-1.5 pt-1">
+          <div
+            className="satchel-frame relative border-[2.5px] border-[#09090D] bg-[#160F0C]/78 p-2.5"
+            style={{
+              boxShadow:
+                '4px 4px 0 #09090D, inset 0 0 22px rgba(9, 6, 13, 0.86), 0 0 24px rgba(168, 85, 247, 0.22)',
+            }}
+          >
             <div
               ref={boardRef}
               className="relative select-none touch-none"

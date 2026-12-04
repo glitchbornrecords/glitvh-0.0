@@ -12,6 +12,7 @@ import plateKeystonesUrl from '../assets/images/vfx_plate_keystone_evolutions_17
 import plateBoostsUrl from '../assets/images/vfx_plate_boosts_rifts_1796167230068.jpg';
 import platePickupsUrl from '../assets/images/vfx_plate_pickups_1796169462222.jpg';
 import phantomGlaiveUrl from '../assets/images/vfx_phantom_saw_glaive_1796172269217.jpg';
+import comicMasterVfxUrl from '../assets/images/vfx_comic_combat_master_1796348277752.jpg';
 import { ISO_PITCH } from './PaintedArenaRenderer';
 
 export interface AttackVisualTags {
@@ -247,6 +248,114 @@ function drawSpriteQuad(
   ctx.globalCompositeOperation = 'lighter';
   ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
   ctx.drawImage(cachedTile, dx, dy, dw, dh);
+  ctx.restore();
+  return true;
+}
+
+// Unified Hades x Darkest Dungeon hand-inked comic VFX master plate (white-keyed, preserving crisp #09090D black ink outlines!)
+interface ComicMasterCache {
+  img: HTMLImageElement | null;
+  ready: boolean;
+  quads: Array<HTMLCanvasElement | null>;
+}
+
+let comicMasterCache: ComicMasterCache | null = null;
+
+function bakeWhiteKeyedComicQuad(
+  img: HTMLImageElement,
+  quad: 0 | 1 | 2 | 3,
+): HTMLCanvasElement | null {
+  if (typeof document === 'undefined' || img.naturalWidth <= 0 || img.naturalHeight <= 0) {
+    return null;
+  }
+  const tileSize = 192;
+  const off = document.createElement('canvas');
+  off.width = tileSize;
+  off.height = tileSize;
+  const octx = off.getContext('2d', { willReadFrequently: true });
+  if (!octx) return null;
+
+  const hw = img.naturalWidth * 0.5;
+  const hh = img.naturalHeight * 0.5;
+  // 4.5% inner crop cleanly strips the 50% divider cross and outer margins
+  const padX = hw * 0.045;
+  const padY = hh * 0.045;
+  const sx = (quad % 2 === 1 ? hw : 0) + padX;
+  const sy = (quad >= 2 ? hh : 0) + padY;
+  const sw = hw - padX * 2;
+  const sh = hh - padY * 2;
+
+  octx.drawImage(img, sx, sy, sw, sh, 0, 0, tileSize, tileSize);
+
+  const imgData = octx.getImageData(0, 0, tileSize, tileSize);
+  const d = imgData.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const r = d[i];
+    const g = d[i + 1];
+    const b = d[i + 2];
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    const sat = maxC - minC;
+    const lum = (r + g + b) * 0.3333;
+    if (lum > 240 && sat < 22) {
+      d[i + 3] = 0;
+    } else if (lum > 214 && sat < 34) {
+      const fade = Math.max(0, Math.min(1, (240 - lum) / 26));
+      d[i + 3] = Math.round(d[i + 3] * fade);
+    }
+  }
+  octx.putImageData(imgData, 0, 0);
+  return off;
+}
+
+function ensureComicMasterPreloaded(): void {
+  if (typeof Image === 'undefined' || comicMasterCache) return;
+  const img = new Image();
+  const entry: ComicMasterCache = { img, ready: false, quads: [null, null, null, null] };
+  comicMasterCache = entry;
+  img.onload = () => {
+    entry.quads = [
+      bakeWhiteKeyedComicQuad(img, 0),
+      bakeWhiteKeyedComicQuad(img, 1),
+      bakeWhiteKeyedComicQuad(img, 2),
+      bakeWhiteKeyedComicQuad(img, 3),
+    ];
+    entry.ready = true;
+    img.onload = null;
+    img.onerror = null;
+    img.src = '';
+    entry.img = null;
+  };
+  img.onerror = () => {
+    img.onload = null;
+    img.onerror = null;
+    entry.img = null;
+  };
+  img.src = comicMasterVfxUrl;
+}
+
+/**
+ * Draws a white-keyed Hades x Darkest Dungeon comic ink VFX quad using source-over blending
+ * so heavy #09090D black ink contours and vivid cel-shaded energy cores stay razor-sharp.
+ * Quads: 0 = Crescent Slash, 1 = Arcane Bolt (points down-left), 2 = Spiked Nova, 3 = Saw-Glaive Vortex.
+ */
+function drawComicInkQuad(
+  ctx: CanvasRenderingContext2D,
+  quad: 0 | 1 | 2 | 3,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number,
+  alpha = 0.96,
+): boolean {
+  ensureComicMasterPreloaded();
+  if (!comicMasterCache || !comicMasterCache.ready) return false;
+  const tile = comicMasterCache.quads[quad];
+  if (!tile) return false;
+  ctx.save();
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.drawImage(tile, dx, dy, dw, dh);
   ctx.restore();
   return true;
 }
@@ -602,6 +711,7 @@ function getOrBakeStamp(key: StampKey): HTMLCanvasElement | null {
 export function preloadCombatVfx(): void {
   if (typeof window === 'undefined') return;
   ensurePlatesPreloaded();
+  ensureComicMasterPreloaded();
   ensurePhantomGlaiveLoaded();
   getOrBakeStamp('shadow_chest');
   getOrBakeStamp('shadow_pickup');
@@ -639,6 +749,25 @@ export function disposeCombatVfx(): void {
       entry.ready = false;
     }
     delete plateCache[key];
+  }
+
+  if (comicMasterCache) {
+    if (comicMasterCache.img) {
+      comicMasterCache.img.onload = null;
+      comicMasterCache.img.onerror = null;
+      comicMasterCache.img.src = '';
+      comicMasterCache.img = null;
+    }
+    for (let i = 0; i < comicMasterCache.quads.length; i += 1) {
+      const q = comicMasterCache.quads[i];
+      if (q) {
+        q.width = 0;
+        q.height = 0;
+        comicMasterCache.quads[i] = null;
+      }
+    }
+    comicMasterCache.ready = false;
+    comicMasterCache = null;
   }
 
   if (phantomGlaiveCache) {
@@ -1029,11 +1158,20 @@ export function drawProjectileAnimated(
     const h = (p.isSplitShard ? 26 : isEvolved ? 38 : 34) * scale;
 
     if (isEvolved && !p.isSplitShard) {
-      // Prismatic cyan-magenta spiral rail-spear keystone/mythic form!
-      drawSpriteQuad(ctx, 'keystones', 0, -w * 0.68, -h * 0.5, w * 1.18, h, 0.98);
-      drawSpriteQuad(ctx, 'core', 0, -w * 0.52, -h * 0.42, w * 0.95, h * 0.84, 0.45);
+      // Prismatic cyan-magenta spiral rail-spear keystone/mythic form + inked comic bolt core
+      drawSpriteQuad(ctx, 'keystones', 0, -w * 0.68, -h * 0.5, w * 1.18, h, 0.88);
+      ctx.save();
+      ctx.rotate(-Math.PI * 0.75);
+      drawComicInkQuad(ctx, 1, -w * 0.56, -w * 0.56, w * 1.12, w * 1.12, 0.96);
+      ctx.restore();
     } else {
-      drawSpriteQuad(ctx, 'core', 0, -w * 0.64, -h * 0.5, w * 1.14, h, 0.98);
+      ctx.save();
+      ctx.rotate(-Math.PI * 0.75);
+      const drewComic = drawComicInkQuad(ctx, 1, -w * 0.52, -w * 0.52, w * 1.04, w * 1.04, 0.98);
+      ctx.restore();
+      if (!drewComic) {
+        drawSpriteQuad(ctx, 'core', 0, -w * 0.64, -h * 0.5, w * 1.14, h, 0.98);
+      }
     }
 
     // Synergy elemental overlays
@@ -1206,7 +1344,10 @@ export function drawOrbitalSawBlade(
   ctx.restore();
 
   ctx.rotate(simTime * 18);
-  drawSpriteQuad(ctx, 'melee', 3, -sz * 0.5, -sz * 0.5, sz, sz, 0.98);
+  const drewComicSaw = drawComicInkQuad(ctx, 3, -sz * 0.54, -sz * 0.54, sz * 1.08, sz * 1.08, 0.98);
+  if (!drewComicSaw) {
+    drawSpriteQuad(ctx, 'melee', 3, -sz * 0.5, -sz * 0.5, sz, sz, 0.98);
+  }
   if (isOverdrive) {
     drawSpriteQuad(ctx, 'keystones', 1, -sz * 0.58, -sz * 0.58, sz * 1.16, sz * 1.16, 0.48);
   }
@@ -1384,7 +1525,18 @@ export function drawVfxAnimated(
       ctx.rotate(v.angle + (headFrac - 0.52) * v.arc * 0.52);
       const slashW = rad * (isWide ? 1.62 : 1.38) * momScale;
       const slashH = rad * (isWide ? 2.12 : 1.78) * momScale;
-      drawSpriteQuad(ctx, 'melee', 0, -slashW * 0.22, -slashH * 0.5, slashW, slashH, alpha * 0.98);
+      const drewComicSlash = drawComicInkQuad(
+        ctx,
+        0,
+        -slashW * 0.34,
+        -slashH * 0.52,
+        slashW * 1.12,
+        slashH * 1.04,
+        alpha * 0.98,
+      );
+      if (!drewComicSlash) {
+        drawSpriteQuad(ctx, 'melee', 0, -slashW * 0.22, -slashH * 0.5, slashW, slashH, alpha * 0.98);
+      }
 
       // Kinetic Cleave / Crimson Overdrive fiery double-sweep
       if (tags?.crimsonOverdrive || (tags?.kineticCleave && (tags?.momentumStacks ?? 0) >= 2)) {
@@ -1477,7 +1629,18 @@ export function drawVfxAnimated(
       drawSpriteQuad(ctx, 'novas', 3, -rr * 1.18, -rr * 1.18, rr * 2.36, rr * 2.36, alpha * 0.95);
     } else {
       ctx.rotate(prog * 2.0);
-      drawSpriteQuad(ctx, 'novas', 2, -rr * 1.14, -rr * 1.14, rr * 2.28, rr * 2.28, alpha * 0.92);
+      const drewComicNova = drawComicInkQuad(
+        ctx,
+        2,
+        -rr * 1.18,
+        -rr * 1.18,
+        rr * 2.36,
+        rr * 2.36,
+        alpha * 0.95,
+      );
+      if (!drewComicNova) {
+        drawSpriteQuad(ctx, 'novas', 2, -rr * 1.14, -rr * 1.14, rr * 2.28, rr * 2.28, alpha * 0.92);
+      }
     }
 
     // Crisp gothic arcane crest ring with 4 cardinal diamond glyphs

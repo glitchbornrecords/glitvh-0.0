@@ -43,7 +43,7 @@ import { LevelPoint, resolvePolygonBoundaryCollision } from '../data/levelLayout
 
 const SANCTUARY_FTUE_KEY = 'crypt_extractor_sanctuary_ftue_v1';
 
-import campClifftopUrl from '../assets/images/gl_sanctuary_clifftop_1796234358743.jpg';
+import campClifftopUrl from '../assets/images/sanctuary_clifftop_v2_1796348276251.jpg';
 
 interface Camp25DViewProps {
   profile: PlayerProfile;
@@ -108,22 +108,24 @@ interface CampStation {
 
 const WORLD_W = 1600;
 const WORLD_H = 900;
-const CAMP_CENTER_X = 825;
-const CAMP_CENTER_Y = 495;
+const CAMP_CENTER_X = 760;
+const CAMP_CENTER_Y = 560;
 
-// Exact interior diagonal cobblestone floor boundary strictly inside the stone walls of gl_sanctuary_clifftop_1796234358743.jpg
+// Recalibrated organic cracked-stone courtyard boundary inside sanctuary_clifftop_v2_1796348276251.jpg
 const CAMP_WALKABLE_POLYGON: LevelPoint[] = [
-  { x: 495, y: 515 },
-  { x: 650, y: 425 },
-  { x: 825, y: 345 },
-  { x: 985, y: 345 },
-  { x: 1125, y: 405 },
-  { x: 1195, y: 458 },
-  { x: 1120, y: 522 },
-  { x: 950, y: 622 },
-  { x: 825, y: 695 },
-  { x: 695, y: 665 },
-  { x: 565, y: 595 },
+  { x: 470, y: 650 },
+  { x: 545, y: 558 },
+  { x: 472, y: 505 },
+  { x: 575, y: 440 },
+  { x: 688, y: 396 },
+  { x: 845, y: 395 },
+  { x: 1005, y: 418 },
+  { x: 1140, y: 452 },
+  { x: 1235, y: 495 },
+  { x: 1190, y: 562 },
+  { x: 1045, y: 645 },
+  { x: 865, y: 705 },
+  { x: 668, y: 694 },
 ];
 
 const CAMP_STATIONS: CampStation[] = [
@@ -132,37 +134,36 @@ const CAMP_STATIONS: CampStation[] = [
     title: 'Archway Rift',
     actionLabel: 'Enter Track Portal',
     color: '#C084FC',
-    wx: 1048,
-    wy: 368,
+    wx: 688,
+    wy: 398,
     interactRadius: 148,
     colliderRadius: 0,
-    tapHitbox: { cx: 1095, cy: 242, rx: 92, ry: 142 },
-    labelOffsetY: -268,
+    tapHitbox: { cx: 688, cy: 232, rx: 86, ry: 148 },
+    labelOffsetY: -260,
   },
   {
     id: 'tree',
     title: 'Constellation',
     actionLabel: 'Open Star-Map',
     color: '#A78BFA',
-    wx: 755,
-    wy: 385,
-    interactRadius: 118,
-    colliderRadius: 34,
-    spriteUnitKey: 'camp_constellation',
-    plinthUnitKey: 'prop_runic_plinth',
-    spriteHeight: 126,
-    labelOffsetY: -140,
+    wx: 1188,
+    wy: 486,
+    interactRadius: 128,
+    colliderRadius: 28,
+    tapHitbox: { cx: 1248, cy: 365, rx: 95, ry: 115 },
+    labelOffsetY: -175,
   },
   {
     id: 'forge',
-    title: "Lager Bot's Forge",
-    actionLabel: 'Open Relic Forge',
+    title: "Lager Bot's Smithy",
+    actionLabel: 'Step Into Smithy',
     color: '#F59E0B',
-    wx: 1035,
-    wy: 485,
-    interactRadius: 128,
-    colliderRadius: 46,
-    labelOffsetY: -116,
+    wx: 510,
+    wy: 508,
+    interactRadius: 136,
+    colliderRadius: 40,
+    tapHitbox: { cx: 430, cy: 400, rx: 110, ry: 120 },
+    labelOffsetY: -130,
     npcTalkId: 'lager_bot',
   },
   {
@@ -170,28 +171,26 @@ const CAMP_STATIONS: CampStation[] = [
     title: 'Glitch-Satchel',
     actionLabel: 'Open Satchel',
     color: '#38BDF8',
-    wx: 615,
-    wy: 525,
+    wx: 640,
+    wy: 632,
     interactRadius: 116,
-    colliderRadius: 34,
+    colliderRadius: 30,
     spriteUnitKey: 'camp_satchel',
     plinthUnitKey: 'prop_runic_plinth',
-    spriteHeight: 90,
-    labelOffsetY: -102,
+    spriteHeight: 86,
+    labelOffsetY: -98,
   },
   {
     id: 'lexicon',
-    title: 'Bestiary',
-    actionLabel: 'Open Bestiary',
+    title: 'Grimoire',
+    actionLabel: 'Open Grimoire',
     color: '#E879F9',
-    wx: 815,
-    wy: 628,
-    interactRadius: 116,
-    colliderRadius: 34,
-    spriteUnitKey: 'camp_bestiary',
-    plinthUnitKey: 'prop_runic_plinth',
-    spriteHeight: 100,
-    labelOffsetY: -112,
+    wx: 1072,
+    wy: 458,
+    interactRadius: 120,
+    colliderRadius: 26,
+    tapHitbox: { cx: 1112, cy: 392, rx: 72, ry: 82 },
+    labelOffsetY: -136,
     npcTalkId: 'lexicon_keeper',
   },
 ];
@@ -776,128 +775,50 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
         });
       }
 
-      // Purely masked Archway Rift clipped 100% strictly inside the existing painted stone archway opening
-      // ZERO added fake columns, ZERO fake stone slabs — only the painted archway itself frames the rift!
+      // Live animated VHS rift pulse clipped strictly inside the painted violet archway of sanctuary_clifftop_v2
       const portalSt = CAMP_STATIONS.find((s) => s.id === 'portal')!;
       actors.push({
-        y: 332,
+        y: 385,
         draw: () => {
           const isNear = nearbyRef.current?.id === 'portal';
-          const cx = 1095;
-          const cy = 242;
-
-          // Exact inner sky opening of the painted gothic stone archway in gl_sanctuary_clifftop_1796234358743.jpg
-          const tracePaintedArchAperture = () => {
-            const xL = 1056;
-            const xR = 1136;
-            const baseL = 312;
-            const baseR = 358;
-            const shL = 204;
-            const shR = 234;
-            const apexX = 1094;
-            const apexY = 128;
-            ctx.beginPath();
-            ctx.moveTo(xL, baseL);
-            ctx.lineTo(xL, shL);
-            ctx.quadraticCurveTo(xL + 6, 152, apexX, apexY);
-            ctx.quadraticCurveTo(xR - 6, 166, xR, shR);
-            ctx.lineTo(xR, baseR);
-            ctx.quadraticCurveTo(cx, 336, xL, baseL);
-            ctx.closePath();
-          };
+          const cx = 688;
 
           ctx.save();
-          // Feather-soft violet moonlight spill kissing the painted flagstones right in front of the arch
-          const floorSpill = ctx.createRadialGradient(1084, 356, 6, 1072, 372, isNear ? 96 : 68);
-          floorSpill.addColorStop(0, `rgba(147, 51, 234, ${isNear ? 0.24 : 0.12})`);
-          floorSpill.addColorStop(0.55, `rgba(88, 28, 135, ${isNear ? 0.09 : 0.04})`);
+          // Soft violet VHS glow kissing the carved archway steps
+          const floorSpill = ctx.createRadialGradient(cx, 385, 8, cx, 404, isNear ? 112 : 78);
+          floorSpill.addColorStop(0, `rgba(168, 85, 247, ${isNear ? 0.34 : 0.18})`);
+          floorSpill.addColorStop(0.55, `rgba(126, 34, 206, ${isNear ? 0.14 : 0.06})`);
           floorSpill.addColorStop(1, 'rgba(0,0,0,0)');
           ctx.fillStyle = floorSpill;
           ctx.beginPath();
-          ctx.ellipse(1072, 372, isNear ? 88 : 62, isNear ? 36 : 24, 0.42, 0, Math.PI * 2);
+          ctx.ellipse(cx, 404, isNear ? 96 : 68, isNear ? 38 : 26, -0.18, 0, Math.PI * 2);
           ctx.fill();
 
-          // Portal nebula + sparks clipped 100% strictly inside the existing stone archway opening
-          ctx.save();
-          tracePaintedArchAperture();
-          ctx.clip();
-
-          const veilGrad = ctx.createRadialGradient(
-            cx + Math.sin(elapsed * 1.4) * 3.5,
-            cy + Math.cos(elapsed * 1.1) * 4.5,
-            6,
-            cx,
-            cy,
-            108,
-          );
-          veilGrad.addColorStop(0, isNear ? 'rgba(216, 180, 254, 0.72)' : 'rgba(192, 132, 252, 0.56)');
-          veilGrad.addColorStop(0.32, isNear ? 'rgba(126, 34, 206, 0.72)' : 'rgba(107, 33, 168, 0.62)');
-          veilGrad.addColorStop(0.7, 'rgba(46, 16, 101, 0.78)');
-          veilGrad.addColorStop(1, 'rgba(11, 7, 22, 0.92)');
-          ctx.fillStyle = veilGrad;
-          ctx.fillRect(1050, 120, 96, 248);
-
-          // Soft painterly nebula swirls inside the stone opening
-          ctx.save();
-          ctx.translate(cx, cy);
-          ctx.transform(1, 0.34, 0, 1, 0, 0);
-          ctx.rotate(elapsed * 0.58);
-          for (let arm = 0; arm < 3; arm += 1) {
-            ctx.rotate((Math.PI * 2) / 3);
-            ctx.strokeStyle =
-              arm === 0
-                ? 'rgba(134, 239, 172, 0.24)'
-                : arm === 1
-                  ? 'rgba(233, 213, 255, 0.32)'
-                  : 'rgba(168, 85, 247, 0.36)';
-            ctx.lineWidth = 2.0;
-            ctx.lineCap = 'round';
-            ctx.beginPath();
-            ctx.arc(0, 0, 12 + arm * 8.5, 0.25, Math.PI * 1.12);
-            ctx.stroke();
-          }
-          ctx.restore();
-
-          // Rising mist sparks contained inside the painted stone arch
-          for (let m = 0; m < 6; m += 1) {
-            const phase = (elapsed * 0.44 + m * 0.165) % 1;
-            const mx = cx + Math.sin(elapsed * 1.7 + m * 2.4) * 20;
-            const my = 334 - phase * 184;
+          // Rising cursed VHS static sparks drifting upward from inside the painted rift portal
+          for (let m = 0; m < 8; m += 1) {
+            const phase = (elapsed * 0.46 + m * 0.125) % 1;
+            const mx = cx + Math.sin(elapsed * 1.9 + m * 2.3) * 26;
+            const my = 328 - phase * 215;
             ctx.fillStyle =
               m % 3 === 0
-                ? `rgba(134, 239, 172, ${(1 - phase) * 0.56})`
-                : `rgba(233, 213, 255, ${(1 - phase) * 0.60})`;
+                ? `rgba(134, 239, 172, ${(1 - phase) * 0.65})`
+                : `rgba(240, 171, 252, ${(1 - phase) * 0.72})`;
             ctx.beginPath();
-            ctx.arc(mx, my, 1.0 + (1 - phase) * 1.3, 0, Math.PI * 2);
+            ctx.arc(mx, my, 1.2 + (1 - phase) * 1.8, 0, Math.PI * 2);
             ctx.fill();
           }
 
-          // Recessed ambient shadow along inner stone edges so the portal recedes cleanly behind the painted masonry
-          const jambShadow = ctx.createLinearGradient(1056, 236, 1136, 236);
-          jambShadow.addColorStop(0, 'rgba(8, 6, 16, 0.94)');
-          jambShadow.addColorStop(0.2, 'rgba(8, 6, 16, 0.32)');
-          jambShadow.addColorStop(0.5, 'rgba(8, 6, 16, 0)');
-          jambShadow.addColorStop(0.8, 'rgba(8, 6, 16, 0.32)');
-          jambShadow.addColorStop(1, 'rgba(8, 6, 16, 0.94)');
-          ctx.fillStyle = jambShadow;
-          ctx.fillRect(1054, 124, 86, 240);
-
-          const archOverhang = ctx.createLinearGradient(cx, 128, cx, 358);
-          archOverhang.addColorStop(0, 'rgba(8, 6, 16, 0.90)');
-          archOverhang.addColorStop(0.2, 'rgba(8, 6, 16, 0.22)');
-          archOverhang.addColorStop(0.8, 'rgba(8, 6, 16, 0)');
-          archOverhang.addColorStop(1, 'rgba(10, 8, 18, 0.84)');
-          ctx.fillStyle = archOverhang;
-          ctx.fillRect(1054, 124, 86, 240);
-          ctx.restore();
-
+          // Subtle pulsing VHS scan shimmer bar across the archway aperture
+          const scanY = 128 + ((elapsed * 76) % 210);
+          ctx.fillStyle = isNear ? 'rgba(250, 232, 255, 0.24)' : 'rgba(233, 213, 255, 0.14)';
+          ctx.fillRect(cx - 38, scanY, 76, 3);
           ctx.restore();
 
           const portalUnlockedNow = isStationUnlocked('portal');
           drawSoftLabel(
             portalSt.title,
             cx,
-            102,
+            96,
             portalSt.color,
             isNear,
             portalUnlockedNow ? (stationBadgesRef.current.portal ?? 0) : 0,
@@ -951,19 +872,7 @@ export const Camp25DView: React.FC<Camp25DViewProps> = ({
           ctx.ellipse(forgeSt.wx - 16, forgeSt.wy + 6, 66 * fireFlicker, 26 * fireFlicker, 0, 0, Math.PI * 2);
           ctx.fill();
 
-          // Grounded Stone Forge Hearth, Anvil & Beer Keg prop (Sanctuary harmonized)
-          const hearthSprite = getGothicUnitSprite('prop_forge_hearth', 'sanctuary');
-          if (hearthSprite) {
-            const hH = 104;
-            const hW = hH * (hearthSprite.width / Math.max(1, hearthSprite.height));
-            ctx.drawImage(
-              hearthSprite,
-              forgeSt.wx - hW * 0.56 - 10,
-              forgeSt.wy - hH * 0.78 + 10,
-              hW,
-              hH,
-            );
-          }
+          // Painted smithy anvil & blazing hearth sit directly in the sanctuary_clifftop_v2 alcove behind Lager Bot!
 
           // Drunken Lager Bot planted cleanly on the cobblestone floor right next to his anvil
           const lagerX = forgeSt.wx + 24;

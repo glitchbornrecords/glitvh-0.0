@@ -133,8 +133,8 @@ import { GothicItemIcon } from './GothicItemIcon';
 import { RecipeBlueprintDetails } from './RecipeBlueprintDetails';
 import { SkillSpriteIcon } from './SkillSpriteIcon';
 
-import lexiconBookUrl from '../assets/images/glitch_lexicon_book_1795995515722.jpg';
-import forgeAnvilBgUrl from '../assets/images/diegetic_forge_anvil_1796033332622.jpg';
+import lexiconBookUrl from '../assets/images/diegetic_grimoire_lexicon_1796348273077.jpg';
+import forgeAnvilBgUrl from '../assets/images/diegetic_smithy_house_1796348271628.jpg';
 
 export type CrawlerSheetTab = GothicPanelId;
 
@@ -1431,16 +1431,59 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
           </div>
         )}
 
-        {/* LAGER BOT'S OBSIDIAN ANVIL FORGE + BULK SALVAGE */}
+        {/* LAGER BOT'S SMITHY HOUSE + OBSIDIAN ANVIL FORGE */}
         {activeTab === 'forge' && (
-          <div className="relative flex min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
-            <img
-              src={forgeAnvilBgUrl}
-              alt=""
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0 h-full w-full rounded-xl object-cover opacity-15"
-              referrerPolicy="no-referrer"
-            />
+          <div className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
+            {/* Full-Bleed Painted Smithy Workshop Interior Backdrop */}
+            <div className="pointer-events-none absolute inset-0 overflow-hidden">
+              <img
+                src={forgeAnvilBgUrl}
+                alt=""
+                aria-hidden="true"
+                className="h-full w-full object-cover object-top opacity-95"
+                referrerPolicy="no-referrer"
+              />
+              <div
+                aria-hidden="true"
+                className="absolute inset-0"
+                style={{
+                  background:
+                    'linear-gradient(180deg, rgba(10,7,16,0.12) 0%, rgba(10,7,16,0.22) 28%, rgba(10,7,16,0.82) 48%, rgba(8,6,14,0.94) 100%)',
+                }}
+              />
+            </div>
+
+            {/* Scenic Upper Window: Lager Bot Presiding Behind His Roaring Hearth & Workbench */}
+            <div className="relative z-10 flex h-[138px] shrink-0 flex-col justify-end overflow-hidden border-[2.5px] border-[#09090D] p-2.5 shadow-[3px_3px_0_#09090D]">
+              <img
+                src={forgeAnvilBgUrl}
+                alt="Lager Bot's Smithy House"
+                className="pointer-events-none absolute inset-0 h-full w-full object-cover object-[50%_18%]"
+                referrerPolicy="no-referrer"
+              />
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0"
+                style={{
+                  background:
+                    'linear-gradient(180deg, rgba(9,7,15,0.06) 0%, rgba(9,7,15,0.22) 55%, rgba(9,7,15,0.88) 100%)',
+                }}
+              />
+              <div className="relative z-10 flex items-end justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="font-display text-xs font-black uppercase tracking-wider text-[#FDE68A]">
+                    Lager Bot&apos;s Smithy
+                  </div>
+                  <p className="truncate text-[10px] font-medium text-[#EFE6F9]">
+                    &ldquo;Toss it on the anvil&mdash;I&apos;ll smash it till it&apos;s cooler.&rdquo;
+                  </p>
+                </div>
+                <div className="shrink-0 border-[2px] border-[#09090D] bg-[#161024]/92 px-2 py-0.5 font-mono-num text-[10px] font-extrabold text-[#F59E0B] shadow-[2px_2px_0_#09090D]">
+                  {shards} SHARDS
+                </div>
+              </div>
+            </div>
+
             <div className="relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-1.5">
               <div className="flex items-center gap-1.5">
                 <button
@@ -2105,21 +2148,21 @@ export const CrawlerSheetModal: React.FC<CrawlerSheetModalProps> = ({
                 )}
 
                 <div
-                  className="relative flex min-h-0 flex-1 flex-col justify-between overflow-hidden rounded-2xl shadow-2xl"
+                  className="relative flex min-h-0 flex-1 flex-col justify-between overflow-hidden border-[2.5px] border-[#09090D] shadow-[4px_4px_0_#09090D]"
                   style={{
                     backgroundImage: `url(${lexiconBookUrl})`,
-                    backgroundSize: 'cover',
+                    backgroundSize: '100% 100%',
                     backgroundPosition: 'center',
                   }}
                 >
-                  <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto bg-[#E6D3AE]/88 p-3.5">
-                    <div className="flex flex-col items-center justify-between border-b border-black/10 pb-3">
+                  <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto px-7 py-6">
+                    <div className="flex flex-col items-center justify-between border-b-2 border-[#241911]/25 pb-3">
                       <div className="flex w-full items-start justify-between gap-2">
                         <div>
                           <div className="font-mono-num text-[10px] font-extrabold uppercase tracking-widest parchment-muted">
                             FOLIO {lexiconIdx + 1} / {ALL_ENEMIES.length}
                           </div>
-                          <h3 className="font-display text-base font-extrabold leading-tight parchment-ink sm:text-xl">
+                          <h3 className="font-display text-base font-extrabold leading-tight parchment-ink">
                             {currentEnemy.name}
                           </h3>
                         </div>
